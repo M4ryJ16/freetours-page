@@ -424,6 +424,7 @@ const TILE_URL = import.meta.env.PUBLIC_MAP_TILE_URL ?? "https://tile.openstreet
         }
 
         function openDrawer() {
+          els.drawer.classList.remove("is-full");
           els.drawer.classList.add("is-open");
           els.drawer.setAttribute("aria-hidden", "false");
           els.app.classList.add("drawer-open");
@@ -432,12 +433,54 @@ const TILE_URL = import.meta.env.PUBLIC_MAP_TILE_URL ?? "https://tile.openstreet
 
         function closeDrawer() {
           els.drawer.classList.remove("is-open");
+          // Reset the full-screen state after the slide-out finishes, so the
+          // sheet doesn't resize while it is leaving.
+          setTimeout(function () {
+            if (!els.drawer.classList.contains("is-open")) els.drawer.classList.remove("is-full");
+          }, 360);
           els.drawer.setAttribute("aria-hidden", "true");
           els.app.classList.remove("drawer-open");
           setActive(null);
           setUrl(null);
         }
         els.drawerClose.addEventListener("click", closeDrawer);
+
+        // ---- mobile: expand the sheet to full screen when scrolling/swiping up ----
+        var mqMobile = window.matchMedia("(max-width: 820px)");
+        var scroller = els.drawerBody;
+
+        function setFull(full) {
+          els.drawer.classList.toggle("is-full", full && mqMobile.matches);
+        }
+
+        // Scrolling the content down (finger moving up) expands the sheet.
+        scroller.addEventListener("scroll", function () {
+          if (scroller.scrollTop > 12) setFull(true);
+        }, { passive: true });
+
+        // Swipe gestures also work when the content is too short to scroll.
+        var touchStartY = null;
+        var touchStartScroll = 0;
+        els.drawer.addEventListener("touchstart", function (e) {
+          touchStartY = e.touches[0].clientY;
+          touchStartScroll = scroller.scrollTop;
+        }, { passive: true });
+
+        els.drawer.addEventListener("touchmove", function (e) {
+          if (touchStartY === null || !mqMobile.matches) return;
+          var dy = e.touches[0].clientY - touchStartY;
+          var isFull = els.drawer.classList.contains("is-full");
+          if (!isFull && dy < -24) {
+            setFull(true);
+            touchStartY = null;
+          } else if (isFull && dy > 70 && touchStartScroll <= 0 && scroller.scrollTop <= 0) {
+            setFull(false);              // pull down from the top → back to the sheet
+            touchStartY = null;
+          }
+        }, { passive: true });
+
+        els.drawer.addEventListener("touchend", function () { touchStartY = null; });
+        els.drawer.addEventListener("touchcancel", function () { touchStartY = null; });
 
         function setActive(id) {
           var prev = activeId;
@@ -1007,6 +1050,31 @@ const TILE_URL = import.meta.env.PUBLIC_MAP_TILE_URL ?? "https://tile.openstreet
       transform: translateY(104%);
     }
     .drawer.is-open { transform: none; }
+
+    /* expand to full screen (covers the top bar too) */
+    .drawer {
+      transition:
+        transform 0.35s var(--ease),
+        height 0.35s var(--ease),
+        border-radius 0.35s var(--ease),
+        visibility 0s 0.35s;
+    }
+    .drawer.is-open {
+      transition:
+        transform 0.35s var(--ease),
+        height 0.35s var(--ease),
+        border-radius 0.35s var(--ease);
+    }
+    .drawer.is-full {
+      height: calc(100% + var(--topbar-h));
+      border-radius: 0;
+      z-index: 2000; /* above the top bar (1500), below the lightbox (3000) */
+    }
+    .drawer.is-full .drawer__close {
+      top: calc(12px + env(safe-area-inset-top, 0px));
+    }
+    .drawer.is-full .hero { height: calc(190px + env(safe-area-inset-top, 0px)); }
+
     .hero { height: 190px; }
     .dhead, .blog { padding-left: 18px; padding-right: 18px; }
     .dhead h2 { font-size: 1.6rem; }
