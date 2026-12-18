@@ -244,3 +244,28 @@ export function listBookingSettings() {
 export function updateTourBookingSettings(tourId, payload) {
   return adminRequest(`/tours/${tourId}/booking-settings`, { method: "PUT", body: payload, needsPublishKey: true });
 }
+
+// ---- Admin (publish key: includes unpublished places and posts) ----
+
+export const adminListPlaces = () =>
+  adminRequest("/places?all=true", { needsPublishKey: true });
+
+export const adminGetPlace = (id) =>
+  adminRequest(`/places/${encodeURIComponent(id)}`, { needsPublishKey: true });
+
+// Generic forwarder used by the admin proxy route: `subPath` is everything
+// after /places (e.g. "", "<id>", "<id>/posts/<postId>/images").
+export const adminPlacesRequest = (method, subPath, body) => {
+  const normalizedMethod = (method || "GET").toUpperCase();
+  const cleanSubPath = subPath ? String(subPath).replace(/^\/+/, "") : "";
+
+  return adminRequest(
+    `/places${cleanSubPath ? `/${cleanSubPath}` : normalizedMethod === "GET" ? "?all=true" : ""}`,
+    {
+      method: normalizedMethod,
+      body,
+      isFormData: typeof FormData !== "undefined" && body instanceof FormData,
+      needsPublishKey: true
+    }
+  );
+};

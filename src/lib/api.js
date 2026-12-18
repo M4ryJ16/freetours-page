@@ -228,3 +228,9 @@ export function cancelBooking(id, lang) {
 export function getTourBookingSettings(tourId) {
   return apiFetch(`/tours/${tourId}/booking-settings`);
 }
+
+// ---- Public (published content only) ----
+
+export const listPlaces = () => apiFetch("/places");
+
+export const getPlace = (idOrSlug) => apiFetch(`/places/${encodeURIComponent(idOrSlug)}`);

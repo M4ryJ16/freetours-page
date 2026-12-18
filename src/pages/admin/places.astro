@@ -1,0 +1,496 @@
+---
+// @ts-nocheck
+import { adminListPlaces } from "@/lib/adminApi.js";
+import { PLACE_CATEGORIES, PLACE_CATEGORY_BY_ID } from "@/lib/placeCategories.js";
+import AdminLayout from "@/components/AdminLayout.astro";
+import AdminPageHead from "@/components/AdminPageHead.astro";
+import AdminNotice from "@/components/AdminNotice.astro";
+import AdminBanner from "@/components/AdminBanner.astro";
+import AdminTable from "@/components/AdminTable.astro";
+import AdminLinkButton from "@/components/AdminLinkButton.astro";
+import AdminModal from "@/components/AdminModal.astro";
+import AdminField from "@/components/AdminField.astro";
+import AdminMapPicker from "@/components/AdminMapPicker.astro";
+import AdminCoordFields from "@/components/AdminCoordFields.astro";
+import AdminCheckbox from "@/components/AdminCheckbox.astro";
+
+export const prerender = false;
+
+interface ApiPlace {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  summary: string | null;
+  address: string | null;
+  lat: number;
+  lng: number;
+  position: number;
+  is_published: boolean;
+  cover_url: string | null;
+  post_count: number;
+}
+
+let places: ApiPlace[] = [];
+let loadError: string | null = null;
+
+try {
+  places = await adminListPlaces();
+} catch (err) {
+  console.error("No se han podido cargar los puntos de interés", err);
+  loadError = "No se han podido cargar los puntos de interés. Recarga la página.";
+}
+
+// Embedded as JSON so the edit form can open instantly. "<" is escaped so
+// the data can never close the <script> tag.
+const placesJson = JSON.stringify(places).replace(/</g, "\\u003c");
+---
+
+<AdminLayout title="Puntos de interés" tag="Mapa de Dublín" leaflet confirm>
+  <AdminPageHead eyebrow="Mapa" title="Puntos de interés">
+    <a slot="actions" class="btn rounded-btn" href="/mapa" target="_blank" rel="noopener">Ver el mapa ↗</a>
+    <button slot="actions" type="button" class="btn orange-btn rounded-btn" id="new-place-btn">+ Nuevo punto</button>
+  </AdminPageHead>
+
+  <p class="admin__hint">
+    Cada punto aparece como un pin en el mapa público de Dublín. Desde “Entradas” puedes
+    escribir su mini-blog con texto e imágenes.
+  </p>
+
+  {loadError && <AdminNotice error>{loadError}</AdminNotice>}
+
+  <AdminBanner />
+
+  <AdminTable
+    id="places-table"
+    tbodyId="places-tbody"
+    columns={[
+      { label: "Lugar" },
+      { label: "Categoría" },
+      { label: "Entradas", class: "admin__col-num" },
+      { label: "Estado" },
+      { label: "Acciones", class: "admin__col-actions" },
+    ]}
+    empty={places.length === 0 && !loadError ? "Todavía no hay puntos de interés. Crea el primero con el botón de arriba." : undefined}
+  >
+    {places.map((p) => {
+      const cat = PLACE_CATEGORY_BY_ID[p.category] ?? PLACE_CATEGORY_BY_ID.otros;
+      return (
+        <tr data-place-row={p.id}>
+          <td class="admin__cell-name">
+            <div class="place-name">
+              {p.cover_url
+                ? <img class="place-name__thumb" src={p.cover_url} alt="" loading="lazy" />
+                : <span class="place-name__thumb place-name__thumb--empty" aria-hidden="true">{cat.emoji}</span>}
+              <span class="admin__tour-name">{p.name}</span>
+            </div>
+          </td>
+          <td>
+            <span class="place-cat" style={`--c:${cat.color}`}>{cat.emoji} {cat.label}</span>
+          </td>
+          <td class="admin__col-num">{p.post_count}</td>
+          <td>
+            <span class={`admin__status admin__status--${p.is_published ? "active" : "archived"}`}>
+              {p.is_published ? "Publicado" : "Oculto"}
+            </span>
+          </td>
+          <td class="admin__col-actions">
+            <AdminLinkButton data-edit-place={p.id}>Editar</AdminLinkButton>
+            <AdminLinkButton href={`/admin/place-posts?place=${p.id}`}>Entradas</AdminLinkButton>
+            <AdminLinkButton href={`/mapa?poi=${p.slug}`} target="_blank">Ver</AdminLinkButton>
+            <AdminLinkButton danger data-delete-place={p.id}>Eliminar</AdminLinkButton>
+          </td>
+        </tr>
+      );
+    })}
+  </AdminTable>
+
+  <!-- Create / edit panel -->
+  <AdminModal
+    slot="after"
+    overlayId="place-overlay"
+    formId="place-form"
+    idFieldId="place-id"
+    title="Nuevo punto de interés"
+    submitLabel="Guardar punto"
+  >
+    <AdminField label="Nombre" for="f-name" required>
+      <input type="text" id="f-name" maxlength="255" required />
+    </AdminField>
+
+    <AdminField label="Categoría" for="f-category" required>
+      <select id="f-category">
+        {PLACE_CATEGORIES.map((c) => <option value={c.id}>{c.emoji} {c.label}</option>)}
+      </select>
+    </AdminField>
+
+    <AdminField label="Resumen" for="f-summary" optional>
+      <textarea id="f-summary" rows="3" maxlength="5000" placeholder="Una o dos frases que se muestran en la lista y en la cabecera del lugar."></textarea>
+    </AdminField>
+
+    <AdminMapPicker
+      label="Ubicación (OpenStreetMap)"
+      searchId="f-place-search"
+      mapId="f-place-map"
+      hint="Busca una dirección o haz clic en el mapa para fijar el pin exacto."
+    />
+
+    <AdminField label="Dirección" for="f-address" optional>
+      <input type="text" id="f-address" maxlength="500" />
+    </AdminField>
+
+    <AdminCoordFields latId="f-place-lat" lngId="f-place-lng" />
+
+    <AdminField label="Orden en la lista" for="f-position" optional>
+      <input type="number" id="f-position" min="0" step="1" value="0" />
+    </AdminField>
+
+    <AdminField label="Imagen de portada" for="f-cover" optional hintId="f-cover-hint">
+      <div class="cover-preview is-hidden" id="cover-preview">
+        <img id="cover-preview-img" alt="Portada actual" />
+        <span>Imagen actual</span>
+      </div>
+      <input type="file" id="f-cover" accept="image/jpeg,image/png,image/webp,image/gif" />
+    </AdminField>
+
+    <AdminCheckbox id="f-published" label="Publicado (visible en el mapa)" checked />
+  </AdminModal>
+</AdminLayout>
+
+<script type="application/json" id="places-data" set:html={placesJson}></script>
+
+<style is:global>
+  .admin__hint {
+    font-size: 0.9rem;
+    line-height: 1.55;
+    color: #5a6b5c;
+    margin: 0 0 22px;
+    max-width: 66ch;
+  }
+
+  .admin__col-num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  .place-name { display: flex; align-items: center; gap: 12px; }
+
+  .place-name__thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    object-fit: cover;
+    flex-shrink: 0;
+    border: 1px solid rgba(24, 34, 25, 0.12);
+    background: var(--parchment-alt, #f2e9d7);
+  }
+
+  .place-name__thumb--empty { display: grid; place-items: center; font-size: 1.25rem; }
+
+  .place-cat {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--c);
+    background: color-mix(in srgb, var(--c) 12%, transparent);
+    border-radius: 999px;
+    padding: 4px 11px;
+    white-space: nowrap;
+  }
+
+  .cover-preview { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 0.8rem; color: #7a7562; }
+  .cover-preview.is-hidden { display: none; }
+  .cover-preview img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(24, 34, 25, 0.15); }
+
+  #f-category { width: 100%; }
+</style>
+
+<script>
+  import { initConfirmDialog, confirmDialog } from "@/lib/confirmDialog.js";
+
+  declare const L: any;
+
+  interface Place {
+    id: string;
+    slug: string;
+    name: string;
+    category: string;
+    summary: string | null;
+    address: string | null;
+    lat: number;
+    lng: number;
+    position: number;
+    is_published: boolean;
+    cover_url: string | null;
+  }
+
+  initConfirmDialog();
+
+  const DUBLIN_CENTER: [number, number] = [53.3498, -6.2603];
+  const FLASH_KEY = "admin-flash";
+
+  const knownPlaces = new Map<string, Place>(
+    (JSON.parse(document.getElementById("places-data")?.textContent || "[]") as Place[]).map((p) => [p.id, p])
+  );
+
+  const tbody = document.getElementById("places-tbody") as HTMLTableSectionElement;
+  const banner = document.getElementById("admin-banner") as HTMLParagraphElement;
+
+  const overlay = document.getElementById("place-overlay") as HTMLDivElement;
+  const panelTitle = document.getElementById("panel-title") as HTMLHeadingElement;
+  const form = document.getElementById("place-form") as HTMLFormElement;
+  const panelError = document.getElementById("panel-error") as HTMLParagraphElement;
+  const panelSubmit = document.getElementById("panel-submit") as HTMLButtonElement;
+
+  const idField = document.getElementById("place-id") as HTMLInputElement;
+  const nameField = document.getElementById("f-name") as HTMLInputElement;
+  const categoryField = document.getElementById("f-category") as HTMLSelectElement;
+  const summaryField = document.getElementById("f-summary") as HTMLTextAreaElement;
+  const addressField = document.getElementById("f-address") as HTMLInputElement;
+  const latField = document.getElementById("f-place-lat") as HTMLInputElement;
+  const lngField = document.getElementById("f-place-lng") as HTMLInputElement;
+  const positionField = document.getElementById("f-position") as HTMLInputElement;
+  const publishedField = document.getElementById("f-published") as HTMLInputElement;
+  const searchInput = document.getElementById("f-place-search") as HTMLInputElement;
+  const searchBtn = document.getElementById("f-place-search-btn") as HTMLButtonElement;
+  const coverField = document.getElementById("f-cover") as HTMLInputElement;
+  const coverHint = document.getElementById("f-cover-hint") as HTMLParagraphElement;
+  const coverPreview = document.getElementById("cover-preview") as HTMLDivElement;
+  const coverPreviewImg = document.getElementById("cover-preview-img") as HTMLImageElement;
+
+  function showBanner(message: string, isError = false) {
+    banner.textContent = message;
+    banner.classList.remove("is-hidden");
+    banner.classList.toggle("admin__banner--error", isError);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  // After a save we reload the page (so counts, thumbnails and order are
+  // always fresh) and show the confirmation message once it's back.
+  function flashAndReload(message: string) {
+    try {
+      sessionStorage.setItem(FLASH_KEY, message);
+    } catch {
+      // storage unavailable — just reload
+    }
+    window.location.reload();
+  }
+
+  try {
+    const flash = sessionStorage.getItem(FLASH_KEY);
+    if (flash) {
+      sessionStorage.removeItem(FLASH_KEY);
+      showBanner(flash);
+    }
+  } catch {
+    // ignore
+  }
+
+  // ---------- OpenStreetMap (Leaflet) location picker ----------
+  let map: any = null;
+  let marker: any = null;
+
+  function ensureMap() {
+    if (map) return;
+    map = L.map("f-place-map").setView(DUBLIN_CENTER, 13);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+    map.on("click", (e: any) => setMarker(e.latlng.lat, e.latlng.lng));
+  }
+
+  function setMarker(lat: number, lng: number) {
+    latField.value = lat.toFixed(6);
+    lngField.value = lng.toFixed(6);
+    if (marker) marker.setLatLng([lat, lng]);
+    else marker = L.marker([lat, lng]).addTo(map);
+    map.setView([lat, lng], Math.max(map.getZoom(), 16));
+  }
+
+  function clearMarker() {
+    if (marker && map) {
+      map.removeLayer(marker);
+      marker = null;
+    }
+    latField.value = "";
+    lngField.value = "";
+    map?.setView(DUBLIN_CENTER, 13);
+  }
+
+  searchBtn?.addEventListener("click", async () => {
+    const query = searchInput.value.trim();
+    if (!query) return;
+
+    searchBtn.disabled = true;
+    const originalLabel = searchBtn.textContent;
+    searchBtn.textContent = "Buscando…";
+
+    try {
+      // Bias results to Dublin so "Guinness" finds the right one.
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&viewbox=-6.45,53.45,-6.05,53.25&q=${encodeURIComponent(query)}`,
+        { headers: { Accept: "application/json" } }
+      );
+      const results = await res.json();
+      if (!Array.isArray(results) || results.length === 0) {
+        panelError.textContent = "No se ha encontrado esa dirección. Prueba con otra búsqueda o marca el punto directamente en el mapa.";
+        panelError.classList.remove("is-hidden");
+        return;
+      }
+      panelError.classList.add("is-hidden");
+      const { lat, lon, display_name } = results[0];
+      setMarker(Number(lat), Number(lon));
+      if (!addressField.value.trim()) addressField.value = display_name;
+    } catch {
+      panelError.textContent = "No se ha podido buscar la dirección. Inténtalo de nuevo.";
+      panelError.classList.remove("is-hidden");
+    } finally {
+      searchBtn.disabled = false;
+      searchBtn.textContent = originalLabel;
+    }
+  });
+
+  // ---------- Panel ----------
+  function openPanel(place?: Place) {
+    form.reset();
+    panelError.classList.add("is-hidden");
+    searchInput.value = "";
+    coverPreview.classList.add("is-hidden");
+    coverHint.textContent = "";
+
+    ensureMap();
+
+    if (place) {
+      panelTitle.textContent = "Editar punto de interés";
+      idField.value = place.id;
+      nameField.value = place.name;
+      categoryField.value = place.category;
+      summaryField.value = place.summary ?? "";
+      addressField.value = place.address ?? "";
+      positionField.value = String(place.position ?? 0);
+      publishedField.checked = place.is_published;
+      setMarker(Number(place.lat), Number(place.lng));
+
+      if (place.cover_url) {
+        coverPreviewImg.src = place.cover_url;
+        coverPreview.classList.remove("is-hidden");
+        coverHint.textContent = "Sube un archivo solo si quieres reemplazar la portada actual.";
+      }
+    } else {
+      panelTitle.textContent = "Nuevo punto de interés";
+      idField.value = "";
+      categoryField.value = "otros";
+      positionField.value = String(knownPlaces.size);
+      publishedField.checked = true;
+      clearMarker();
+    }
+
+    overlay.classList.remove("is-hidden");
+    nameField.focus();
+    // Leaflet needs the container to be visible before it can size itself.
+    setTimeout(() => map?.invalidateSize(), 60);
+  }
+
+  function closePanel() {
+    overlay.classList.add("is-hidden");
+  }
+
+  document.getElementById("new-place-btn")?.addEventListener("click", () => openPanel());
+  document.getElementById("panel-close")?.addEventListener("click", closePanel);
+  document.getElementById("panel-cancel")?.addEventListener("click", closePanel);
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) closePanel();
+  });
+
+  tbody.addEventListener("click", async (e) => {
+    const target = (e.target as HTMLElement).closest<HTMLElement>("[data-edit-place], [data-delete-place]");
+    if (!target) return;
+
+    const editId = target.getAttribute("data-edit-place");
+    if (editId) {
+      const place = knownPlaces.get(editId);
+      if (place) openPanel(place);
+      return;
+    }
+
+    const deleteId = target.getAttribute("data-delete-place");
+    if (deleteId) {
+      const place = knownPlaces.get(deleteId);
+      const confirmed = await confirmDialog({
+        title: "Eliminar punto de interés",
+        message: `¿Eliminar "${place?.name ?? "este punto"}" junto con todas sus entradas del blog? Esta acción no se puede deshacer.`,
+        confirmLabel: "Eliminar",
+        danger: true
+      });
+      if (!confirmed) return;
+
+      target.setAttribute("disabled", "true");
+      try {
+        const res = await fetch(`/api/admin/places/${deleteId}`, { method: "DELETE" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.message || "No se ha podido eliminar el punto.");
+        flashAndReload("Punto de interés eliminado.");
+      } catch (err: any) {
+        showBanner(err?.message || "No se ha podido eliminar el punto.", true);
+        target.removeAttribute("disabled");
+      }
+    }
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    panelError.classList.add("is-hidden");
+
+    if (!nameField.value.trim() || !latField.value || !lngField.value) {
+      panelError.textContent = "Completa el nombre y fija la ubicación del punto en el mapa.";
+      panelError.classList.remove("is-hidden");
+      return;
+    }
+
+    panelSubmit.disabled = true;
+    panelSubmit.textContent = "Guardando…";
+
+    try {
+      const isEditing = Boolean(idField.value);
+
+      const payload: Record<string, unknown> = {
+        name: nameField.value.trim(),
+        category: categoryField.value,
+        summary: summaryField.value.trim(),
+        address: addressField.value.trim(),
+        lat: Number(latField.value),
+        lng: Number(lngField.value),
+        position: Math.max(0, Math.trunc(Number(positionField.value) || 0)),
+        isPublished: publishedField.checked
+      };
+
+      // Upload the cover first so it can be sent along with the rest.
+      const file = coverField.files?.[0];
+      if (file) {
+        const uploadForm = new FormData();
+        uploadForm.set("file", file);
+        uploadForm.set("alt", nameField.value.trim());
+        const uploadRes = await fetch("/api/admin/images", { method: "POST", body: uploadForm });
+        const uploaded = await uploadRes.json();
+        if (!uploadRes.ok) throw new Error(uploaded?.message || "No se ha podido subir la imagen.");
+        payload.coverImageId = uploaded.id;
+      }
+
+      const res = await fetch(isEditing ? `/api/admin/places/${idField.value}` : "/api/admin/places", {
+        method: isEditing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || "No se ha podido guardar el punto.");
+
+      closePanel();
+      flashAndReload(isEditing ? "Punto de interés actualizado." : "Punto de interés creado.");
+    } catch (err: any) {
+      panelError.textContent = err?.message || "No se ha podido guardar el punto.";
+      panelError.classList.remove("is-hidden");
+      panelSubmit.disabled = false;
+      panelSubmit.textContent = "Guardar punto";
+    }
+  });
+</script>

@@ -57,7 +57,7 @@ const { columns, id, tbodyId, empty, dense = false } = Astro.props;
     border: 1px solid rgba(24, 34, 25, 0.1);
     border-top: 3px solid var(--gold);
     border-radius: var(--radius);
-    overflow: hidden;
+    overflow-x: auto;   /* was: overflow: hidden */
   }
   .admin__table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
   .admin__table th {

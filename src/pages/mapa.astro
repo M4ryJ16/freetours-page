@@ -1,0 +1,1029 @@
+---
+// @ts-nocheck
+// Public interactive map of Dublin: points of interest on OpenStreetMap with
+// a mini-blog (text + images) for each one. Standalone page (own <head>,
+// own styles) so it works without touching the site's layout; to wrap it in
+// your layout, move the <style> and <script> blocks into it.
+import { listPlaces } from "@/lib/api.js";
+import { PLACE_CATEGORIES } from "@/lib/placeCategories.js";
+
+export const prerender = false;
+
+let places = [];
+let loadError = false;
+
+try {
+  places = await listPlaces();
+} catch (err) {
+  console.error("No se han podido cargar los puntos del mapa", err);
+  loadError = true;
+}
+
+// Tile server. The public tile.openstreetmap.org servers are fine for light
+// traffic; for heavy use point PUBLIC_MAP_TILE_URL at a tile provider
+// (https://operations.osmfoundation.org/policies/tiles/).
+const TILE_URL = import.meta.env.PUBLIC_MAP_TILE_URL ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Mapa de Dublín — Meriyo Tours</title>
+    <link rel="icon" href="/web-icon-orange.svg" />
+    <meta name="description" content="Explora Dublín en un mapa interactivo: historia, pubs, parques y rincones con su mini-blog e imágenes." />
+    <meta name="theme-color" content="#1b2921" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,600&family=Work+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="" />
+    <script is:inline src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script is:inline src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
+  </head>
+
+  <body>
+    <div class="app" id="app">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Meriyo Tours Dublín, ir al inicio">
+          <img src="/web-icon-orange.svg" height="30" alt="Icon">
+          <span class="brand__text">
+            <strong>Meriyo Tours</strong>
+            <small>Mapa de Dublín</small>
+          </span>
+        </a>
+
+        <label class="search">
+          <span class="visually-hidden">Buscar un lugar</span>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="m21 21-4.3-4.3M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15Z"/></svg>
+          <input id="q" type="search" placeholder="Buscar un lugar…" autocomplete="off" />
+        </label>
+
+        <button class="listbtn" id="btn-list" type="button" aria-controls="panel" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+          <span>Lugares</span>
+          <b id="count-badge">0</b>
+        </button>
+      </header>
+
+      <main class="stage">
+        <aside class="panel" id="panel" aria-label="Lista de lugares">
+          <div class="panel__grip" aria-hidden="true"></div>
+          <div class="panel__head">
+            <div class="chips" id="chips" role="group" aria-label="Filtrar por categoría"></div>
+            <p class="panel__count" id="count" aria-live="polite"></p>
+          </div>
+          <ul class="plist" id="plist"></ul>
+        </aside>
+
+        <div class="mapwrap">
+          <div id="map" role="application" aria-label="Mapa interactivo de Dublín"></div>
+
+          <div class="mapctl">
+            <button type="button" id="btn-locate" title="Mi ubicación" aria-label="Mi ubicación">
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/></svg>
+            </button>
+            <button type="button" id="btn-fit" title="Ver todos los lugares" aria-label="Ver todos los lugares">
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+            </button>
+            <button type="button" id="btn-style" title="Cambiar estilo del mapa" aria-label="Cambiar estilo del mapa" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5m-18 4 9 5 9-5"/></svg>
+            </button>
+          </div>
+
+          {loadError && (
+            <div class="notice">No se ha podido cargar el mapa en este momento. Inténtalo de nuevo en unos minutos.</div>
+          )}
+        </div>
+
+        <section class="drawer" id="drawer" aria-hidden="true" aria-label="Detalle del lugar" tabindex="-1">
+          <button class="drawer__close" id="drawer-close" type="button" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+          <div class="drawer__scroll" id="drawer-body"></div>
+        </section>
+      </main>
+
+      <div class="lightbox" id="lightbox" hidden>
+        <button class="lightbox__close" id="lb-close" type="button" aria-label="Cerrar">✕</button>
+        <button class="lightbox__nav lightbox__nav--prev" id="lb-prev" type="button" aria-label="Anterior">‹</button>
+        <figure class="lightbox__fig">
+          <img id="lb-img" alt="" />
+          <figcaption id="lb-cap"></figcaption>
+        </figure>
+        <button class="lightbox__nav lightbox__nav--next" id="lb-next" type="button" aria-label="Siguiente">›</button>
+      </div>
+
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    </div>
+
+    <script is:inline define:vars={{ PLACES: places, CATEGORIES: PLACE_CATEGORIES, TILE_URL }}>
+      (function () {
+        "use strict";
+
+        // ---------- helpers ----------
+        var catMap = {};
+        CATEGORIES.forEach(function (c) { catMap[c.id] = c; });
+        var fallbackCat = catMap.otros || CATEGORIES[CATEGORIES.length - 1];
+
+        function esc(value) {
+          return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
+            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+          });
+        }
+
+        // Only http(s) and site-relative URLs are ever put in src/href.
+        function safeUrl(url) {
+          var u = String(url || "");
+          return /^(https?:)?\/\//i.test(u) || u.charAt(0) === "/" ? u : "";
+        }
+
+        function norm(text) {
+          return String(text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        }
+
+        function $(id) { return document.getElementById(id); }
+
+        var els = {
+          app: $("app"), q: $("q"), chips: $("chips"), count: $("count"), badge: $("count-badge"),
+          plist: $("plist"), panel: $("panel"), btnList: $("btn-list"),
+          drawer: $("drawer"), drawerBody: $("drawer-body"), drawerClose: $("drawer-close"),
+          lb: $("lightbox"), lbImg: $("lb-img"), lbCap: $("lb-cap"),
+          toast: $("toast")
+        };
+
+        function catOf(place) { return catMap[place.category] || fallbackCat; }
+
+        var toastTimer = null;
+        function toast(message) {
+          els.toast.textContent = message;
+          els.toast.hidden = false;
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () { els.toast.hidden = true; }, 3500);
+        }
+
+        // ---------- map ----------
+        var DUBLIN = [53.3498, -6.2603];
+        var map = L.map("map", { zoomControl: false, minZoom: 10, maxZoom: 19, tap: true }).setView(DUBLIN, 13);
+        L.control.zoom({ position: "bottomright" }).addTo(map);
+
+        L.tileLayer(TILE_URL, {
+          maxZoom: 19,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+        }).addTo(map);
+
+        // Two looks for the same tiles: a warm, tinted one that matches the
+        // site's palette (default) and the original OSM colours.
+        var mapEl = $("map");
+        var btnStyle = $("btn-style");
+        var plainMap = false;
+        try { plainMap = localStorage.getItem("mapa-style") === "plain"; } catch (e) {}
+        function applyStyle() {
+          mapEl.classList.toggle("map--plain", plainMap);
+          btnStyle.setAttribute("aria-pressed", String(plainMap));
+        }
+        applyStyle();
+        btnStyle.addEventListener("click", function () {
+          plainMap = !plainMap;
+          try { localStorage.setItem("mapa-style", plainMap ? "plain" : "tinted"); } catch (e) {}
+          applyStyle();
+        });
+
+        var cluster = L.markerClusterGroup({
+          showCoverageOnHover: false,
+          maxClusterRadius: 44,
+          spiderfyOnMaxZoom: true,
+          iconCreateFunction: function (c) {
+            return L.divIcon({
+              html: '<div class="cl"><span>' + c.getChildCount() + "</span></div>",
+              className: "cl-wrap",
+              iconSize: [44, 44]
+            });
+          }
+        });
+        map.addLayer(cluster);
+
+        function pinIcon(cat, active) {
+          return L.divIcon({
+            className: "pin-wrap",
+            html: '<div class="pin' + (active ? " is-active" : "") + '" style="--c:' + esc(cat.color) + '"><span>' + cat.emoji + "</span></div>",
+            iconSize: [44, 50],
+            iconAnchor: [22, 48]
+          });
+        }
+
+        // ---------- state ----------
+        var activeCats = {};           // category id -> true when selected (empty = all)
+        var query = "";
+        var markers = {};              // place id -> marker
+        var activeId = null;
+        var detailToken = 0;
+
+        function visiblePlaces() {
+          var hasCats = Object.keys(activeCats).length > 0;
+          var nq = norm(query);
+          return PLACES.filter(function (p) {
+            if (hasCats && !activeCats[p.category]) return false;
+            if (!nq) return true;
+            return norm(p.name + " " + (p.summary || "") + " " + (p.address || "")).indexOf(nq) !== -1;
+          });
+        }
+
+        // ---------- rendering: chips, list, markers ----------
+        function renderChips() {
+          var counts = {};
+          PLACES.forEach(function (p) { counts[p.category] = (counts[p.category] || 0) + 1; });
+          var hasCats = Object.keys(activeCats).length > 0;
+
+          var html = '<button type="button" class="chip' + (hasCats ? "" : " is-on") + '" data-cat="">Todo <i>' + PLACES.length + "</i></button>";
+          CATEGORIES.forEach(function (c) {
+            if (!counts[c.id]) return;
+            html += '<button type="button" class="chip' + (activeCats[c.id] ? " is-on" : "") + '" data-cat="' + esc(c.id) + '" style="--c:' + esc(c.color) + '">' +
+              c.emoji + " " + esc(c.label) + " <i>" + counts[c.id] + "</i></button>";
+          });
+          els.chips.innerHTML = html;
+        }
+
+        function renderList(list) {
+          if (!PLACES.length) {
+            els.plist.innerHTML = '<li class="plist__empty">Todavía no hay lugares publicados. ¡Vuelve pronto!</li>';
+            return;
+          }
+          if (!list.length) {
+            els.plist.innerHTML = '<li class="plist__empty">No hay lugares que coincidan con tu búsqueda.</li>';
+            return;
+          }
+          els.plist.innerHTML = list.map(function (p) {
+            var cat = catOf(p);
+            var cover = safeUrl(p.cover_url);
+            var thumb = cover
+              ? '<img src="' + esc(cover) + '" alt="" loading="lazy" />'
+              : '<span class="pitem__emoji" style="--c:' + esc(cat.color) + '">' + cat.emoji + "</span>";
+            var posts = p.post_count ? '<span class="pitem__posts">' + p.post_count + (p.post_count === 1 ? " entrada" : " entradas") + "</span>" : "";
+            return '<li><button type="button" class="pitem' + (p.id === activeId ? " is-active" : "") + '" data-id="' + esc(p.id) + '">' +
+              '<span class="pitem__thumb">' + thumb + "</span>" +
+              '<span class="pitem__main"><span class="pitem__cat" style="--c:' + esc(cat.color) + '">' + esc(cat.label) + "</span>" +
+              '<strong class="pitem__name">' + esc(p.name) + "</strong>" +
+              (p.summary ? '<span class="pitem__sum">' + esc(p.summary) + "</span>" : "") + posts +
+              "</span></button></li>";
+          }).join("");
+        }
+
+        function renderMarkers(list) {
+          cluster.clearLayers();
+          markers = {};
+          list.forEach(function (p) {
+            var cat = catOf(p);
+            var m = L.marker([p.lat, p.lng], { icon: pinIcon(cat, p.id === activeId), keyboard: true, title: p.name, riseOnHover: true });
+            m.bindTooltip(esc(p.name), { direction: "top", offset: [0, -44], className: "tip" });
+            m.on("click", function () { openPlace(p.id); });
+            markers[p.id] = m;
+            cluster.addLayer(m);
+          });
+        }
+
+        function refresh(fit) {
+          var list = visiblePlaces();
+          els.count.textContent = list.length === PLACES.length
+            ? PLACES.length + (PLACES.length === 1 ? " lugar" : " lugares")
+            : list.length + " de " + PLACES.length + " lugares";
+          els.badge.textContent = list.length;
+          renderChips();
+          renderList(list);
+          renderMarkers(list);
+          if (fit) fitTo(list);
+        }
+
+        function fitTo(list) {
+          if (!list.length) return;
+          if (list.length === 1) {
+            map.setView([list[0].lat, list[0].lng], 16);
+            return;
+          }
+          map.fitBounds(L.latLngBounds(list.map(function (p) { return [p.lat, p.lng]; })), {
+            padding: [48, 48], maxZoom: 16
+          });
+        }
+
+        // ---------- events: filters / search / list ----------
+        els.chips.addEventListener("click", function (e) {
+          var btn = e.target.closest(".chip");
+          if (!btn) return;
+          var cat = btn.getAttribute("data-cat");
+          if (!cat) activeCats = {};
+          else if (activeCats[cat]) delete activeCats[cat];
+          else activeCats[cat] = true;
+          refresh(true);
+        });
+
+        var searchTimer = null;
+        els.q.addEventListener("input", function () {
+          clearTimeout(searchTimer);
+          searchTimer = setTimeout(function () {
+            query = els.q.value.trim();
+            refresh(query.length > 0);
+          }, 150);
+        });
+
+        els.plist.addEventListener("click", function (e) {
+          var btn = e.target.closest(".pitem");
+          if (btn) openPlace(btn.getAttribute("data-id"));
+        });
+
+        function setListOpen(open) {
+          els.app.classList.toggle("list-open", open);
+          els.btnList.setAttribute("aria-expanded", String(open));
+        }
+        els.btnList.addEventListener("click", function () {
+          setListOpen(!els.app.classList.contains("list-open"));
+        });
+        map.on("click", function () { setListOpen(false); });
+
+        $("btn-fit").addEventListener("click", function () {
+          closeDrawer();
+          fitTo(visiblePlaces().length ? visiblePlaces() : PLACES);
+        });
+
+        // ---------- geolocation ----------
+        var meMarker = null;
+        $("btn-locate").addEventListener("click", function () {
+          if (!navigator.geolocation) { toast("Tu navegador no permite la geolocalización."); return; }
+          map.locate({ setView: true, maxZoom: 16, enableHighAccuracy: true });
+        });
+        map.on("locationfound", function (e) {
+          if (meMarker) map.removeLayer(meMarker);
+          meMarker = L.circleMarker(e.latlng, { radius: 8, color: "#fff7ec", weight: 3, fillColor: "#2f6f8f", fillOpacity: 1 }).addTo(map);
+        });
+        map.on("locationerror", function () { toast("No se ha podido obtener tu ubicación."); });
+
+        // ---------- place detail (drawer + mini-blog) ----------
+        function formatDate(value) {
+          try {
+            return new Date(value).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
+          } catch (e) { return ""; }
+        }
+
+        // Plain text → safe HTML: blank line = paragraph, "## " = subheading,
+        // **bold**. Everything is escaped first, so no raw HTML gets through.
+        function renderBody(text) {
+          return String(text || "").split(/\n{2,}/).map(function (block) {
+            block = block.trim();
+            if (!block) return "";
+            if (block.indexOf("## ") === 0) return "<h4>" + bold(esc(block.slice(3))) + "</h4>";
+            return "<p>" + bold(esc(block)).replace(/\n/g, "<br />") + "</p>";
+          }).join("");
+        }
+        function bold(escaped) {
+          return escaped.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+        }
+
+        function directionsUrl(p) {
+          return "https://www.openstreetmap.org/directions?engine=fossgis_osrm_foot&route=%3B" + p.lat + "%2C" + p.lng;
+        }
+
+        function headHtml(p) {
+          var cat = catOf(p);
+          var cover = safeUrl(p.cover_url);
+          return (cover
+              ? '<div class="hero"><img src="' + esc(cover) + '" alt="' + esc(p.cover_alt || p.name) + '" /></div>'
+              : '<div class="hero hero--empty" style="--c:' + esc(cat.color) + '"><span>' + cat.emoji + "</span></div>") +
+            '<div class="dhead">' +
+            '<span class="pitem__cat" style="--c:' + esc(cat.color) + '">' + cat.emoji + " " + esc(cat.label) + "</span>" +
+            "<h2>" + esc(p.name) + "</h2>" +
+            (p.address ? '<p class="dhead__addr">' + esc(p.address) + "</p>" : "") +
+            (p.summary ? '<p class="dhead__sum">' + esc(p.summary) + "</p>" : "") +
+            "</div>";
+        }
+
+        var currentPosts = [];
+
+        function postsHtml(posts) {
+          currentPosts = posts;
+          if (!posts.length) {
+            return '<div class="blog"><p class="blog__empty">Aún no hay entradas para este lugar.</p></div>';
+          }
+          return '<div class="blog"><h3 class="blog__title">Del blog</h3>' + posts.map(function (post, pi) {
+            var imgs = (post.images || []).filter(function (im) { return safeUrl(im.url); });
+            var gallery = imgs.length
+              ? '<div class="gallery gallery--' + Math.min(imgs.length, 3) + '">' + imgs.map(function (im, ii) {
+                  return '<button type="button" class="gallery__item" data-post="' + pi + '" data-idx="' + ii + '" aria-label="Ampliar imagen ' + (ii + 1) + '">' +
+                    '<img src="' + esc(safeUrl(im.url)) + '" alt="' + esc(im.caption || im.alt || "") + '" loading="lazy" /></button>';
+                }).join("") + "</div>"
+              : "";
+            return '<article class="post"><time datetime="' + esc(post.created_at) + '">' + esc(formatDate(post.created_at)) + "</time>" +
+              "<h3>" + esc(post.title) + "</h3>" + gallery +
+              '<div class="post__body">' + renderBody(post.body) + "</div></article>";
+          }).join("") + "</div>";
+        }
+
+        function openDrawer() {
+          els.drawer.classList.add("is-open");
+          els.drawer.setAttribute("aria-hidden", "false");
+          els.app.classList.add("drawer-open");
+          setListOpen(false);
+        }
+
+        function closeDrawer() {
+          els.drawer.classList.remove("is-open");
+          els.drawer.setAttribute("aria-hidden", "true");
+          els.app.classList.remove("drawer-open");
+          setActive(null);
+          setUrl(null);
+        }
+        els.drawerClose.addEventListener("click", closeDrawer);
+
+        function setActive(id) {
+          var prev = activeId;
+          activeId = id;
+          function restyle(pid) {
+            var p = PLACES.filter(function (x) { return x.id === pid; })[0];
+            if (p && markers[pid]) markers[pid].setIcon(pinIcon(catOf(p), pid === activeId));
+          }
+          if (prev) restyle(prev);
+          if (id) restyle(id);
+          var items = els.plist.querySelectorAll(".pitem");
+          for (var i = 0; i < items.length; i++) {
+            items[i].classList.toggle("is-active", items[i].getAttribute("data-id") === id);
+          }
+        }
+
+        function setUrl(slug) {
+          try {
+            var url = new URL(window.location.href);
+            if (slug) url.searchParams.set("poi", slug); else url.searchParams.delete("poi");
+            window.history.replaceState({}, "", url);
+          } catch (e) {}
+        }
+
+        function openPlace(id) {
+          var place = PLACES.filter(function (p) { return p.id === id; })[0];
+          if (!place) return;
+
+          setActive(id);
+          setUrl(place.slug);
+          openDrawer();
+          els.drawerBody.scrollTop = 0;
+
+          // The drawer covers part of the map: pad the view so the pin stays visible.
+          var wide = window.matchMedia("(min-width: 821px)").matches;
+          var target = L.latLng(place.lat, place.lng);
+          map.flyTo(target, Math.max(map.getZoom(), 16), { duration: 0.7 });
+          if (wide) map.once("moveend", function () { map.panBy([-190, 0], { animate: true }); });
+          else map.once("moveend", function () { map.panBy([0, 150], { animate: true }); });
+
+          var token = ++detailToken;
+          els.drawerBody.innerHTML = headHtml(place) +
+            '<div class="blog"><div class="skeleton"></div><div class="skeleton skeleton--short"></div></div>';
+
+          fetch("/api/places/" + encodeURIComponent(place.slug))
+            .then(function (res) {
+              if (!res.ok) throw new Error("http " + res.status);
+              return res.json();
+            })
+            .then(function (full) {
+              if (token !== detailToken) return;
+              els.drawerBody.innerHTML = headHtml(full) + postsHtml(full.posts || []);
+            })
+            .catch(function () {
+              if (token !== detailToken) return;
+              els.drawerBody.innerHTML = headHtml(place) +
+                '<div class="blog"><p class="blog__empty">No se ha podido cargar el blog de este lugar. Inténtalo de nuevo.</p></div>';
+            });
+        }
+
+        // ---------- lightbox ----------
+        var lbItems = [];
+        var lbIndex = 0;
+        function showLightbox(items, index) {
+          lbItems = items;
+          lbIndex = (index + items.length) % items.length;
+          var im = items[lbIndex];
+          els.lbImg.src = safeUrl(im.url);
+          els.lbImg.alt = im.caption || im.alt || "";
+          els.lbCap.textContent = im.caption || "";
+          els.lb.hidden = false;
+          document.body.classList.add("no-scroll");
+          var many = items.length > 1;
+          $("lb-prev").hidden = !many;
+          $("lb-next").hidden = !many;
+        }
+        function closeLightbox() {
+          els.lb.hidden = true;
+          els.lbImg.src = "";
+          document.body.classList.remove("no-scroll");
+        }
+        els.drawerBody.addEventListener("click", function (e) {
+          var btn = e.target.closest(".gallery__item");
+          if (!btn) return;
+          var post = currentPosts[Number(btn.getAttribute("data-post"))];
+          if (!post) return;
+          var imgs = (post.images || []).filter(function (im) { return safeUrl(im.url); });
+          showLightbox(imgs, Number(btn.getAttribute("data-idx")));
+        });
+        $("lb-close").addEventListener("click", closeLightbox);
+        $("lb-prev").addEventListener("click", function () { showLightbox(lbItems, lbIndex - 1); });
+        $("lb-next").addEventListener("click", function () { showLightbox(lbItems, lbIndex + 1); });
+        els.lb.addEventListener("click", function (e) { if (e.target === els.lb) closeLightbox(); });
+
+        document.addEventListener("keydown", function (e) {
+          if (!els.lb.hidden) {
+            if (e.key === "Escape") closeLightbox();
+            else if (e.key === "ArrowLeft" && lbItems.length > 1) showLightbox(lbItems, lbIndex - 1);
+            else if (e.key === "ArrowRight" && lbItems.length > 1) showLightbox(lbItems, lbIndex + 1);
+            return;
+          }
+          if (e.key === "Escape") {
+            if (els.drawer.classList.contains("is-open")) closeDrawer();
+            else setListOpen(false);
+          }
+        });
+
+        // ---------- init ----------
+        refresh(true);
+
+        var initial = null;
+        try { initial = new URL(window.location.href).searchParams.get("poi"); } catch (e) {}
+        if (initial) {
+          var found = PLACES.filter(function (p) { return p.slug === initial; })[0];
+          if (found) openPlace(found.id);
+        }
+
+        // Leaflet measures its container on load; re-measure after fonts/layout settle.
+        setTimeout(function () { map.invalidateSize(); }, 200);
+        window.addEventListener("resize", function () { map.invalidateSize(); });
+      })();
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    --forest: #1b2921;
+    --forest-soft: #2a3d31;
+    --parchment: #f8f3e5;
+    --parchment-alt: #f2e9d7;
+    --cream: #fff7ec;
+    --gold: #d99b32;
+    --gold-soft: #e8b969;
+    --orange: #e7791a;
+    --russet: #9d2e21;
+    --ink: #182219;
+    --line: #c9bda3;
+    --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+    --font-body: "Work Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --topbar-h: 60px;
+    --panel-w: 372px;
+    --drawer-w: 440px;
+    --ease: cubic-bezier(0.22, 0.8, 0.28, 1);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html, body { height: 100%; margin: 0; }
+
+  body {
+    font-family: var(--font-body);
+    color: var(--ink);
+    background: var(--forest);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  body.no-scroll { overflow: hidden; }
+
+  button { font: inherit; color: inherit; cursor: pointer; }
+
+  .visually-hidden {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+
+  :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+
+  .app { height: 100dvh; display: flex; flex-direction: column; }
+
+  /* ---------- top bar ---------- */
+  .topbar {
+    height: var(--topbar-h);
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 0 20px;
+    background: var(--forest);
+    color: var(--cream);
+    position: relative;
+    z-index: 1500;
+    box-shadow: 0 2px 0 rgba(217, 155, 50, 0.55);
+    overflow: hidden; /* safety net: nothing ever spills out of the bar */
+  }
+
+  .brand { display: flex; align-items: center; gap: 11px; text-decoration: none; color: inherit; flex-shrink: 0; }
+  .brand img { flex-shrink: 0; height: 30px; width: auto; display: block; }
+
+  .brand__mark {
+    width: 36px; height: 36px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: var(--gold); color: var(--forest);
+    font-family: var(--font-display); font-style: italic; font-weight: 600; font-size: 1.25rem;
+  }
+
+  .brand__text { display: flex; flex-direction: column; line-height: 1.15; }
+  .brand__text strong { font-family: var(--font-display); font-style: italic; font-weight: 600; font-size: 1.05rem; }
+  .brand__text small { font-size: 0.68rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold-soft); }
+
+  .search {
+    flex: 1;
+    min-width: 0; /* lets the search shrink instead of pushing the list button out */
+    max-width: 440px;
+    margin-left: auto;
+    display: flex; align-items: center; gap: 9px;
+    background: rgba(255, 247, 236, 0.1);
+    border: 1px solid rgba(255, 247, 236, 0.18);
+    border-radius: 999px;
+    padding: 0 14px;
+    height: 40px;
+    color: var(--gold-soft);
+    transition: background 0.2s, border-color 0.2s;
+  }
+
+  .search:focus-within { background: rgba(255, 247, 236, 0.18); border-color: var(--gold); }
+
+  .search svg { flex-shrink: 0; }
+
+  .search input {
+    flex: 1; min-width: 0; width: 100%;
+    background: none; border: 0; outline: 0;
+    color: var(--cream);
+    font: inherit; font-size: 0.92rem;
+  }
+
+  .search input::placeholder { color: rgba(255, 247, 236, 0.55); }
+  .search input::-webkit-search-cancel-button { filter: invert(1); opacity: 0.6; }
+
+  .listbtn {
+    display: none;
+    flex-shrink: 0; /* the button is never squeezed or lost */
+    align-items: center; gap: 7px;
+    height: 40px; padding: 0 14px;
+    background: var(--gold); color: var(--forest);
+    border: 0; border-radius: 999px;
+    font-weight: 600; font-size: 0.88rem;
+  }
+
+  .listbtn b {
+    background: var(--forest); color: var(--cream);
+    border-radius: 999px; padding: 1px 8px; font-size: 0.75rem;
+  }
+
+  /* ---------- stage: panel | map | drawer ---------- */
+  .stage {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    background: var(--parchment);
+  }
+
+  .panel {
+    width: var(--panel-w);
+    flex-shrink: 0;
+    display: flex; flex-direction: column;
+    background: var(--parchment);
+    border-right: 1px solid var(--line);
+    position: relative;
+    z-index: 2;
+  }
+
+  .panel__grip { display: none; }
+
+  .panel__head { padding: 14px 16px 6px; border-bottom: 1px solid rgba(201, 189, 163, 0.6); background: var(--parchment); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+
+  .chip {
+    --c: var(--forest);
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--cream);
+    font-size: 0.8rem; font-weight: 500;
+    transition: transform 0.15s, background 0.15s, color 0.15s, border-color 0.15s;
+  }
+
+  .chip i { font-style: normal; font-size: 0.72rem; opacity: 0.6; }
+  .chip:hover { border-color: var(--c); }
+  .chip.is-on { background: var(--c); border-color: var(--c); color: #fff; }
+  .chip.is-on i { opacity: 0.85; }
+
+  .panel__count { margin: 10px 2px 8px; font-size: 0.78rem; color: #6b6b5f; }
+
+  .plist { list-style: none; margin: 0; padding: 12px 12px 24px; overflow-y: auto; flex: 1; display: grid; gap: 10px; align-content: start; }
+
+  .plist__empty { padding: 28px 12px; text-align: center; color: #7a7562; font-size: 0.9rem; }
+
+  .pitem {
+    width: 100%;
+    display: flex; gap: 12px; text-align: left;
+    padding: 10px;
+    background: var(--cream);
+    border: 1px solid rgba(201, 189, 163, 0.8);
+    border-radius: 14px;
+    transition: transform 0.2s var(--ease), box-shadow 0.2s, border-color 0.2s;
+  }
+
+  .pitem:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(24, 34, 25, 0.12); border-color: var(--gold); }
+  .pitem.is-active { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold) inset; }
+
+  .pitem__thumb {
+    width: 76px; height: 76px; flex-shrink: 0;
+    border-radius: 10px; overflow: hidden;
+    background: var(--parchment-alt);
+    display: grid; place-items: center;
+  }
+
+  .pitem__thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  .pitem__emoji {
+    --c: var(--forest);
+    width: 100%; height: 100%;
+    display: grid; place-items: center; font-size: 1.9rem;
+    background: color-mix(in srgb, var(--c) 14%, var(--parchment-alt));
+  }
+
+  .pitem__main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+
+  .pitem__cat {
+    --c: var(--forest);
+    align-self: flex-start;
+    font-size: 0.68rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--c);
+  }
+
+  .pitem__name { font-family: var(--font-display); font-weight: 600; font-size: 1.04rem; line-height: 1.2; }
+
+  .pitem__sum {
+    font-size: 0.8rem; line-height: 1.4; color: #4a5b4c;
+    display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+
+  .pitem__posts { font-size: 0.72rem; color: var(--russet); font-weight: 600; }
+
+  /* ---------- map ---------- */
+  .mapwrap { flex: 1; min-width: 0; position: relative; z-index: 0; }
+
+  #map { position: absolute; inset: 0; background: #e9e2d0; font-family: var(--font-body); }
+
+  /* Warm tint that matches the site's palette; .map--plain restores raw OSM colours. */
+  #map .leaflet-tile-pane { filter: sepia(0.28) saturate(0.82) hue-rotate(-8deg) brightness(1.02) contrast(0.96); transition: filter 0.3s; }
+  #map.map--plain .leaflet-tile-pane { filter: none; }
+
+  .mapctl { position: absolute; top: 14px; right: 14px; z-index: 600; display: flex; flex-direction: column; gap: 8px; }
+
+  .mapctl button {
+    width: 42px; height: 42px;
+    display: grid; place-items: center;
+    background: var(--cream); color: var(--forest);
+    border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 4px 12px rgba(24, 34, 25, 0.18);
+    transition: transform 0.15s, background 0.15s;
+  }
+
+  .mapctl button:hover { transform: translateY(-1px); background: #fff; }
+  .mapctl button[aria-pressed="true"] { background: var(--forest); color: var(--gold); }
+
+  .notice {
+    position: absolute; left: 50%; top: 18px; transform: translateX(-50%);
+    z-index: 700; max-width: min(92%, 440px);
+    background: var(--russet); color: var(--cream);
+    padding: 11px 16px; border-radius: 12px; font-size: 0.88rem; text-align: center;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25);
+  }
+
+  .leaflet-control-zoom { border: 0 !important; box-shadow: 0 4px 12px rgba(24, 34, 25, 0.18) !important; border-radius: 12px; overflow: hidden; }
+  .leaflet-control-zoom a { background: var(--cream) !important; color: var(--forest) !important; border-color: var(--line) !important; width: 38px !important; height: 38px !important; line-height: 38px !important; }
+  .leaflet-control-attribution { background: rgba(255, 247, 236, 0.85) !important; font-size: 0.68rem; border-radius: 8px 0 0 0; }
+
+  /* pins */
+  .pin-wrap, .cl-wrap { background: none; border: 0; }
+
+  .pin {
+    --c: var(--forest);
+    width: 36px; height: 36px; margin: 4px 4px 0;
+    background: var(--c);
+    border: 3px solid var(--cream);
+    border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg);
+    display: grid; place-items: center;
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+    transition: transform 0.2s var(--ease), box-shadow 0.2s;
+  }
+
+  .pin span { transform: rotate(45deg); font-size: 16px; line-height: 1; }
+  .pin-wrap:hover .pin { transform: rotate(-45deg) scale(1.12); }
+  .pin.is-active { transform: rotate(-45deg) scale(1.22); box-shadow: 0 0 0 4px rgba(217, 155, 50, 0.55), 0 8px 18px rgba(0, 0, 0, 0.4); }
+
+  .cl {
+    width: 44px; height: 44px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: var(--gold); color: var(--forest);
+    border: 4px solid var(--cream);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3), 0 0 0 6px rgba(217, 155, 50, 0.3);
+    font-family: var(--font-display); font-weight: 600; font-size: 1rem;
+  }
+
+  .leaflet-tooltip.tip {
+    background: var(--forest); color: var(--cream); border: 0; border-radius: 8px;
+    font-family: var(--font-body); font-size: 0.8rem; font-weight: 500; padding: 5px 10px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  }
+  .leaflet-tooltip.tip::before { border-top-color: var(--forest) !important; }
+
+  /* ---------- drawer (place detail + mini-blog) ---------- */
+  .drawer {
+    position: absolute; left: 0; top: 0; bottom: 0;
+    width: var(--drawer-w);
+    z-index: 1200;
+    background: var(--parchment);
+    box-shadow: 8px 0 30px rgba(24, 34, 25, 0.25);
+    transform: translateX(-104%);
+    visibility: hidden;
+    transition: transform 0.35s var(--ease), visibility 0s 0.35s;
+    display: flex; flex-direction: column;
+  }
+
+  .drawer.is-open { transform: none; visibility: visible; transition: transform 0.35s var(--ease); }
+
+  .drawer__close {
+    position: absolute; top: 12px; right: 12px; z-index: 3;
+    width: 38px; height: 38px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: rgba(255, 247, 236, 0.92); color: var(--forest);
+    border: 1px solid var(--line);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  }
+
+  .drawer__scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 36px; }
+
+  .hero { height: 220px; background: var(--parchment-alt); overflow: hidden; }
+  .hero img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .hero--empty { --c: var(--forest); display: grid; place-items: center; font-size: 4rem; background: color-mix(in srgb, var(--c) 16%, var(--parchment-alt)); }
+
+  .dhead { padding: 20px 24px 8px; }
+  .dhead h2 { font-family: var(--font-display); font-weight: 600; font-size: 1.85rem; line-height: 1.15; margin: 8px 0 6px; }
+  .dhead__addr { margin: 0 0 12px; font-size: 0.84rem; color: #6b6b5f; }
+  .dhead__sum { margin: 0 0 16px; line-height: 1.6; font-size: 0.97rem; color: #2f3d31; }
+
+  .btn-route {
+    display: inline-block;
+    background: var(--orange); color: var(--cream);
+    text-decoration: none; font-weight: 600; font-size: 0.86rem;
+    padding: 10px 18px; border-radius: 999px;
+    transition: transform 0.15s, background 0.15s;
+  }
+  .btn-route:hover { background: #cf6a12; transform: translateY(-1px); }
+
+  .blog { padding: 12px 24px 0; }
+
+  .blog__title {
+    font-family: var(--font-display); font-style: italic; font-weight: 600; font-size: 1.15rem;
+    margin: 18px 0 4px; padding-top: 18px; border-top: 2px solid var(--gold);
+    color: var(--russet);
+  }
+
+  .blog__empty { color: #7a7562; font-size: 0.92rem; padding: 18px 0; border-top: 2px solid var(--gold); margin: 14px 0 0; }
+
+  .post { padding: 18px 0 22px; border-bottom: 1px dashed var(--line); }
+  .post:last-child { border-bottom: 0; }
+
+  .post time { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: #8a8272; font-weight: 600; }
+  .post h3 { font-family: var(--font-display); font-weight: 600; font-size: 1.3rem; line-height: 1.25; margin: 4px 0 12px; }
+
+  .post__body { font-size: 0.95rem; line-height: 1.68; color: #2a352c; }
+  .post__body p { margin: 0 0 12px; }
+  .post__body h4 { font-family: var(--font-display); font-size: 1.05rem; margin: 18px 0 6px; color: var(--forest); }
+
+  .gallery { display: grid; gap: 6px; margin: 0 0 14px; border-radius: 12px; overflow: hidden; }
+  .gallery--1 { grid-template-columns: 1fr; }
+  .gallery--2 { grid-template-columns: 1fr 1fr; }
+  .gallery--3 { grid-template-columns: repeat(3, 1fr); }
+  .gallery--3 .gallery__item:first-child { grid-column: 1 / -1; }
+
+  .gallery__item { padding: 0; border: 0; background: var(--parchment-alt); aspect-ratio: 4 / 3; overflow: hidden; display: block; }
+  .gallery--3 .gallery__item:first-child { aspect-ratio: 16 / 9; }
+  .gallery__item img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.4s var(--ease); }
+  .gallery__item:hover img { transform: scale(1.05); }
+
+  .skeleton { height: 18px; border-radius: 8px; margin: 16px 0; background: linear-gradient(90deg, var(--parchment-alt) 25%, #fbf6ea 50%, var(--parchment-alt) 75%); background-size: 200% 100%; animation: shimmer 1.3s infinite linear; }
+  .skeleton--short { width: 60%; }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+
+  /* ---------- lightbox ---------- */
+  .lightbox {
+    position: fixed; inset: 0; z-index: 3000;
+    background: rgba(10, 16, 12, 0.94);
+    display: flex; align-items: center; justify-content: center;
+    padding: 56px 64px;
+  }
+  .lightbox[hidden] { display: none; }
+
+  .lightbox__fig { margin: 0; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .lightbox__fig img { max-width: 100%; max-height: calc(100dvh - 160px); border-radius: 10px; object-fit: contain; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+  .lightbox__fig figcaption { color: var(--cream); font-size: 0.92rem; text-align: center; max-width: 60ch; min-height: 1.2em; }
+
+  .lightbox__close, .lightbox__nav {
+    position: absolute; background: rgba(255, 247, 236, 0.14); color: var(--cream);
+    border: 0; border-radius: 50%; width: 46px; height: 46px; font-size: 1.5rem; line-height: 1;
+    display: grid; place-items: center;
+    transition: background 0.15s;
+  }
+  .lightbox__close:hover, .lightbox__nav:hover { background: rgba(255, 247, 236, 0.28); }
+  .lightbox__close { top: 16px; right: 16px; font-size: 1.1rem; }
+  .lightbox__nav { top: 50%; transform: translateY(-50%); }
+  .lightbox__nav[hidden] { display: none; }
+  .lightbox__nav--prev { left: 14px; }
+  .lightbox__nav--next { right: 14px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    z-index: 3500; background: var(--forest); color: var(--cream);
+    padding: 11px 18px; border-radius: 999px; font-size: 0.88rem;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  }
+  .toast[hidden] { display: none; }
+
+  /* ---------- responsive: phones & small tablets ---------- */
+  @media (max-width: 820px) {
+    :root { --topbar-h: 56px; }
+
+    .topbar { gap: 10px; padding: 0 12px; }
+    .brand { gap: 8px; }
+    .brand__text { min-width: 0; }
+    .brand__text small { display: none; }
+    .brand__text strong { font-size: 0.95rem; white-space: nowrap; }
+    .search { margin-left: 0; max-width: none; padding: 0 10px; }
+    .listbtn { display: inline-flex; }
+
+    .stage { display: block; }
+    .mapwrap { position: absolute; inset: 0; }
+
+    .mapctl { top: 10px; right: 10px; }
+
+    /* list = bottom sheet */
+    .panel {
+      position: absolute; left: 0; right: 0; bottom: 0;
+      width: auto; height: 64%;
+      z-index: 1100;
+      border-right: 0;
+      border-radius: 22px 22px 0 0;
+      box-shadow: 0 -10px 34px rgba(24, 34, 25, 0.28);
+      transform: translateY(104%);
+      visibility: hidden;
+      transition: transform 0.35s var(--ease), visibility 0s 0.35s;
+    }
+    .list-open .panel { transform: none; visibility: visible; transition: transform 0.35s var(--ease); }
+
+    .panel__grip { display: block; width: 44px; height: 5px; border-radius: 3px; background: var(--line); margin: 10px auto 0; }
+    .panel__head { padding-top: 10px; }
+    .chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
+    .chips::-webkit-scrollbar { display: none; }
+    .chip { flex-shrink: 0; }
+
+    /* detail = near full-height bottom sheet */
+    .drawer {
+      left: 0; right: 0; top: auto; bottom: 0;
+      width: auto; height: 88%;
+      border-radius: 22px 22px 0 0;
+      box-shadow: 0 -10px 34px rgba(24, 34, 25, 0.35);
+      transform: translateY(104%);
+    }
+    .drawer.is-open { transform: none; }
+    .hero { height: 190px; }
+    .dhead, .blog { padding-left: 18px; padding-right: 18px; }
+    .dhead h2 { font-size: 1.6rem; }
+
+    .drawer-open .mapctl { display: none; }
+
+    .lightbox { padding: 56px 12px 20px; }
+    .lightbox__nav { width: 40px; height: 40px; }
+    .lightbox__nav--prev { left: 6px; }
+    .lightbox__nav--next { right: 6px; }
+  }
+
+  /* small phones: icon only for the brand, compact list button */
+  @media (max-width: 420px) {
+    .brand__text { display: none; }
+    .listbtn span { display: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>

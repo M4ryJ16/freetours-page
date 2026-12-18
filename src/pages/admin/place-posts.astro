@@ -1,0 +1,487 @@
+---
+// @ts-nocheck
+import { adminGetPlace } from "@/lib/adminApi.js";
+import AdminLayout from "@/components/AdminLayout.astro";
+import AdminPageHead from "@/components/AdminPageHead.astro";
+import AdminNotice from "@/components/AdminNotice.astro";
+import AdminBanner from "@/components/AdminBanner.astro";
+import AdminTable from "@/components/AdminTable.astro";
+import AdminLinkButton from "@/components/AdminLinkButton.astro";
+import AdminModal from "@/components/AdminModal.astro";
+import AdminField from "@/components/AdminField.astro";
+import AdminCheckbox from "@/components/AdminCheckbox.astro";
+
+export const prerender = false;
+
+const placeId = Astro.url.searchParams.get("place");
+
+let place = null;
+let posts = [];
+let loadError = null;
+
+if (placeId) {
+  try {
+    place = await adminGetPlace(placeId);
+    posts = place.posts ?? [];
+  } catch (err) {
+    console.error("No se han podido cargar las entradas del punto", err);
+    loadError = "No se han podido cargar las entradas. Recarga la página.";
+  }
+}
+
+const formatDate = (value) =>
+  new Date(value).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" });
+
+const postsJson = JSON.stringify(posts).replace(/</g, "\\u003c");
+---
+
+<AdminLayout
+  title={place ? `Entradas — ${place.name}` : "Entradas del punto"}
+  tag="Mapa de Dublín"
+  backHref="/admin/places"
+  backLabel="← Puntos de interés"
+  confirm
+>
+  {!placeId && (
+    <AdminNotice error>
+      Selecciona un punto desde <a href="/admin/places">la lista de puntos de interés</a> para gestionar su blog.
+    </AdminNotice>
+  )}
+
+  {placeId && (
+    <>
+      <AdminPageHead eyebrow={place ? place.name : "Punto de interés"} title="Entradas del blog" tight>
+        <button slot="actions" type="button" class="btn orange-btn rounded-btn" id="new-post-btn">+ Nueva entrada</button>
+      </AdminPageHead>
+
+      <p class="admin__hint">
+        Las entradas se muestran en la ficha del lugar en el mapa, de la más reciente a la más antigua.
+        Cada una puede llevar texto e imágenes con pie de foto.
+      </p>
+
+      {loadError && <AdminNotice error>{loadError}</AdminNotice>}
+
+      <AdminBanner />
+
+      <AdminTable
+        id="posts-table"
+        tbodyId="posts-tbody"
+        columns={[
+          { label: "Título" },
+          { label: "Imágenes", class: "admin__col-num" },
+          { label: "Fecha" },
+          { label: "Estado" },
+          { label: "Acciones", class: "admin__col-actions" },
+        ]}
+        empty={posts.length === 0 && !loadError ? "Este lugar todavía no tiene entradas. Crea la primera con el botón de arriba." : undefined}
+      >
+        {posts.map((p) => (
+          <tr data-post-row={p.id}>
+            <td class="admin__cell-name"><span class="admin__tour-name">{p.title}</span></td>
+            <td class="admin__col-num">{p.images.length}</td>
+            <td>{formatDate(p.created_at)}</td>
+            <td>
+              <span class={`admin__status admin__status--${p.is_published ? "active" : "archived"}`}>
+                {p.is_published ? "Publicada" : "Borrador"}
+              </span>
+            </td>
+            <td class="admin__col-actions">
+              <AdminLinkButton data-edit-post={p.id}>Editar</AdminLinkButton>
+              <AdminLinkButton danger data-delete-post={p.id}>Eliminar</AdminLinkButton>
+            </td>
+          </tr>
+        ))}
+      </AdminTable>
+    </>
+  )}
+
+  <!-- Create / edit panel -->
+  <AdminModal
+    slot="after"
+    overlayId="post-overlay"
+    formId="post-form"
+    idFieldId="post-id"
+    title="Nueva entrada"
+    submitLabel="Guardar entrada"
+  >
+    <AdminField label="Título" for="f-title" required>
+      <input type="text" id="f-title" maxlength="255" required />
+    </AdminField>
+
+    <AdminField label="Texto" for="f-body" optional>
+      <textarea id="f-body" rows="10" maxlength="50000"></textarea>
+    </AdminField>
+    <p class="post-format-hint">
+      Deja una línea en blanco entre párrafos. Empieza una línea con <code>## </code> para un subtítulo y
+      rodea una palabra con <code>**</code> para ponerla en negrita.
+    </p>
+
+    <AdminCheckbox id="f-post-published" label="Publicada (visible en el mapa)" checked />
+
+    <div class="post-images-block">
+      <p class="post-images-block__title">Imágenes actuales</p>
+      <div class="post-images" id="post-images"></div>
+      <p class="post-images__empty" id="post-images-empty">Esta entrada todavía no tiene imágenes.</p>
+    </div>
+
+    <AdminField label="Añadir imágenes" for="f-files" optional>
+      <input type="file" id="f-files" accept="image/jpeg,image/png,image/webp,image/gif" multiple />
+    </AdminField>
+    <div class="post-images" id="pending-images"></div>
+  </AdminModal>
+</AdminLayout>
+
+<script type="application/json" id="posts-data" set:html={postsJson}></script>
+
+<style is:global>
+  .admin__hint { font-size: 0.9rem; line-height: 1.55; color: #5a6b5c; margin: 0 0 22px; max-width: 66ch; }
+  .admin__notice--error a { color: inherit; text-decoration: underline; }
+  .admin__col-num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  #f-body { min-height: 180px; resize: vertical; }
+
+  .post-format-hint { font-size: 0.78rem; color: #7a7562; margin: -6px 0 16px; line-height: 1.5; }
+  .post-format-hint code { background: rgba(24, 34, 25, 0.07); padding: 1px 5px; border-radius: 4px; }
+
+  .post-images-block { margin: 6px 0 18px; }
+  .post-images-block__title { font-size: 0.82rem; font-weight: 600; color: #4a5b4c; margin: 0 0 8px; }
+  .post-images__empty { font-size: 0.85rem; color: #7a7562; margin: 0; }
+  .post-images__empty.is-hidden { display: none; }
+
+  .post-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .post-images:empty { display: none; }
+
+  .pimg {
+    border: 1px solid rgba(24, 34, 25, 0.14);
+    border-radius: var(--radius);
+    padding: 8px;
+    background: var(--parchment);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .pimg.is-hidden { display: none; }
+
+  .pimg img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: rgba(24, 34, 25, 0.06); }
+
+  .pimg__caption, .pimg__pos { width: 100%; font-size: 0.82rem; padding: 7px 9px; }
+
+  .pimg__row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .pimg__row label { font-size: 0.75rem; color: #7a7562; display: flex; align-items: center; gap: 6px; }
+  .pimg__row .pimg__pos { width: 64px; }
+</style>
+
+<script>
+  import { initConfirmDialog, confirmDialog } from "@/lib/confirmDialog.js";
+
+  interface PostImage {
+    link_id: string;
+    image_id: string;
+    url: string;
+    alt: string | null;
+    caption: string | null;
+    position: number;
+  }
+
+  interface Post {
+    id: string;
+    title: string;
+    body: string;
+    is_published: boolean;
+    images: PostImage[];
+  }
+
+  initConfirmDialog();
+
+  const placeId = new URLSearchParams(window.location.search).get("place");
+  const FLASH_KEY = "admin-flash";
+
+  if (placeId) {
+    const knownPosts = new Map<string, Post>(
+      (JSON.parse(document.getElementById("posts-data")?.textContent || "[]") as Post[]).map((p) => [p.id, p])
+    );
+
+    const tbody = document.getElementById("posts-tbody") as HTMLTableSectionElement;
+    const banner = document.getElementById("admin-banner") as HTMLParagraphElement;
+
+    const overlay = document.getElementById("post-overlay") as HTMLDivElement;
+    const panelTitle = document.getElementById("panel-title") as HTMLHeadingElement;
+    const form = document.getElementById("post-form") as HTMLFormElement;
+    const panelError = document.getElementById("panel-error") as HTMLParagraphElement;
+    const panelSubmit = document.getElementById("panel-submit") as HTMLButtonElement;
+
+    const idField = document.getElementById("post-id") as HTMLInputElement;
+    const titleField = document.getElementById("f-title") as HTMLInputElement;
+    const bodyField = document.getElementById("f-body") as HTMLTextAreaElement;
+    const publishedField = document.getElementById("f-post-published") as HTMLInputElement;
+    const imagesBox = document.getElementById("post-images") as HTMLDivElement;
+    const imagesEmpty = document.getElementById("post-images-empty") as HTMLParagraphElement;
+    const filesInput = document.getElementById("f-files") as HTMLInputElement;
+    const pendingBox = document.getElementById("pending-images") as HTMLDivElement;
+
+    // Images marked for removal and files waiting to be uploaded, for the
+    // post currently open in the panel.
+    let removed: { linkId: string; imageId: string }[] = [];
+    let pending: { file: File; el: HTMLDivElement; objectUrl: string }[] = [];
+
+    function showBanner(message: string, isError = false) {
+      banner.textContent = message;
+      banner.classList.remove("is-hidden");
+      banner.classList.toggle("admin__banner--error", isError);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function flashAndReload(message: string) {
+      try {
+        sessionStorage.setItem(FLASH_KEY, message);
+      } catch {
+        // storage unavailable — just reload
+      }
+      window.location.reload();
+    }
+
+    try {
+      const flash = sessionStorage.getItem(FLASH_KEY);
+      if (flash) {
+        sessionStorage.removeItem(FLASH_KEY);
+        showBanner(flash);
+      }
+    } catch {
+      // ignore
+    }
+
+    function escapeAttr(value: string) {
+      return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    }
+
+    function refreshEmptyState() {
+      const visible = imagesBox.querySelectorAll(".pimg:not(.is-hidden)").length;
+      imagesEmpty.classList.toggle("is-hidden", visible > 0);
+    }
+
+    function existingImageNode(img: PostImage): HTMLDivElement {
+      const div = document.createElement("div");
+      div.className = "pimg";
+      div.setAttribute("data-link-id", img.link_id);
+      div.setAttribute("data-image-id", img.image_id);
+      div.setAttribute("data-orig-caption", img.caption ?? "");
+      div.setAttribute("data-orig-position", String(img.position));
+      div.innerHTML = `
+        <img src="${escapeAttr(img.url)}" alt="${escapeAttr(img.alt ?? "")}" />
+        <input type="text" class="pimg__caption" maxlength="1000" placeholder="Pie de foto" value="${escapeAttr(img.caption ?? "")}" />
+        <div class="pimg__row">
+          <label>Orden <input type="number" min="0" class="pimg__pos" value="${img.position}" /></label>
+          <button type="button" class="admin__link-btn admin__link-btn--danger" data-remove-image>Quitar</button>
+        </div>`;
+      return div;
+    }
+
+    function pendingImageNode(file: File) {
+      const objectUrl = URL.createObjectURL(file);
+      const div = document.createElement("div");
+      div.className = "pimg";
+      div.innerHTML = `
+        <img src="${objectUrl}" alt="" />
+        <input type="text" class="pimg__caption" maxlength="1000" placeholder="Pie de foto" />
+        <div class="pimg__row">
+          <span style="font-size:0.75rem;color:#7a7562;">Nueva</span>
+          <button type="button" class="admin__link-btn admin__link-btn--danger" data-remove-pending>Quitar</button>
+        </div>`;
+      return { file, el: div, objectUrl };
+    }
+
+    function resetPending() {
+      pending.forEach((p) => URL.revokeObjectURL(p.objectUrl));
+      pending = [];
+      pendingBox.innerHTML = "";
+      filesInput.value = "";
+    }
+
+    filesInput.addEventListener("change", () => {
+      for (const file of Array.from(filesInput.files ?? [])) {
+        const item = pendingImageNode(file);
+        pending.push(item);
+        pendingBox.appendChild(item.el);
+      }
+      filesInput.value = "";
+    });
+
+    pendingBox.addEventListener("click", (e) => {
+      const btn = (e.target as HTMLElement).closest("[data-remove-pending]");
+      if (!btn) return;
+      const el = btn.closest(".pimg") as HTMLDivElement;
+      const item = pending.find((p) => p.el === el);
+      if (item) URL.revokeObjectURL(item.objectUrl);
+      pending = pending.filter((p) => p.el !== el);
+      el.remove();
+    });
+
+    imagesBox.addEventListener("click", (e) => {
+      const btn = (e.target as HTMLElement).closest("[data-remove-image]");
+      if (!btn) return;
+      const el = btn.closest(".pimg") as HTMLDivElement;
+      removed.push({ linkId: el.getAttribute("data-link-id")!, imageId: el.getAttribute("data-image-id")! });
+      el.classList.add("is-hidden");
+      refreshEmptyState();
+    });
+
+    function openPanel(post?: Post) {
+      form.reset();
+      panelError.classList.add("is-hidden");
+      removed = [];
+      resetPending();
+      imagesBox.innerHTML = "";
+
+      if (post) {
+        panelTitle.textContent = "Editar entrada";
+        idField.value = post.id;
+        titleField.value = post.title;
+        bodyField.value = post.body ?? "";
+        publishedField.checked = post.is_published;
+        [...post.images]
+          .sort((a, b) => a.position - b.position)
+          .forEach((img) => imagesBox.appendChild(existingImageNode(img)));
+      } else {
+        panelTitle.textContent = "Nueva entrada";
+        idField.value = "";
+        publishedField.checked = true;
+      }
+
+      refreshEmptyState();
+      overlay.classList.remove("is-hidden");
+      titleField.focus();
+    }
+
+    function closePanel() {
+      overlay.classList.add("is-hidden");
+      resetPending();
+    }
+
+    document.getElementById("new-post-btn")?.addEventListener("click", () => openPanel());
+    document.getElementById("panel-close")?.addEventListener("click", closePanel);
+    document.getElementById("panel-cancel")?.addEventListener("click", closePanel);
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) closePanel();
+    });
+
+    // Small fetch helper: throws an Error with the API's message on failure.
+    async function api(url: string, method: string, body?: unknown) {
+      const res = await fetch(url, {
+        method,
+        headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+        body: body !== undefined ? JSON.stringify(body) : undefined
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || "No se ha podido completar la operación.");
+      return data;
+    }
+
+    tbody.addEventListener("click", async (e) => {
+      const target = (e.target as HTMLElement).closest<HTMLElement>("[data-edit-post], [data-delete-post]");
+      if (!target) return;
+
+      const editId = target.getAttribute("data-edit-post");
+      if (editId) {
+        const post = knownPosts.get(editId);
+        if (post) openPanel(post);
+        return;
+      }
+
+      const deleteId = target.getAttribute("data-delete-post");
+      if (deleteId) {
+        const post = knownPosts.get(deleteId);
+        const confirmed = await confirmDialog({
+          title: "Eliminar entrada",
+          message: `¿Eliminar "${post?.title ?? "esta entrada"}"? Esta acción no se puede deshacer.`,
+          confirmLabel: "Eliminar",
+          danger: true
+        });
+        if (!confirmed) return;
+
+        target.setAttribute("disabled", "true");
+        try {
+          await api(`/api/admin/places/${placeId}/posts/${deleteId}`, "DELETE");
+          // Also delete the image files that belonged only to this post.
+          for (const img of post?.images ?? []) {
+            await fetch(`/api/admin/images/${img.image_id}`, { method: "DELETE" }).catch(() => {});
+          }
+          flashAndReload("Entrada eliminada.");
+        } catch (err: any) {
+          showBanner(err?.message || "No se ha podido eliminar la entrada.", true);
+          target.removeAttribute("disabled");
+        }
+      }
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      panelError.classList.add("is-hidden");
+
+      if (!titleField.value.trim()) {
+        panelError.textContent = "Escribe un título para la entrada.";
+        panelError.classList.remove("is-hidden");
+        return;
+      }
+
+      panelSubmit.disabled = true;
+      panelSubmit.textContent = "Guardando…";
+
+      try {
+        const isEditing = Boolean(idField.value);
+
+        const post = await api(
+          isEditing ? `/api/admin/places/${placeId}/posts/${idField.value}` : `/api/admin/places/${placeId}/posts`,
+          isEditing ? "PATCH" : "POST",
+          { title: titleField.value.trim(), body: bodyField.value, isPublished: publishedField.checked }
+        );
+        const postId: string = post.id;
+        const base = `/api/admin/places/${placeId}/posts/${postId}/images`;
+
+        // 1) Remove images the user dropped (unlink, then delete the file).
+        for (const r of removed) {
+          await api(`${base}/${r.linkId}`, "DELETE");
+          await fetch(`/api/admin/images/${r.imageId}`, { method: "DELETE" }).catch(() => {});
+        }
+
+        // 2) Save caption / order changes on the images that stay.
+        let nextPosition = 0;
+        for (const el of Array.from(imagesBox.querySelectorAll<HTMLDivElement>(".pimg:not(.is-hidden)"))) {
+          const caption = (el.querySelector(".pimg__caption") as HTMLInputElement).value.trim();
+          const position = Math.max(0, Math.trunc(Number((el.querySelector(".pimg__pos") as HTMLInputElement).value) || 0));
+          nextPosition = Math.max(nextPosition, position + 1);
+
+          const changed =
+            caption !== (el.getAttribute("data-orig-caption") ?? "") ||
+            String(position) !== el.getAttribute("data-orig-position");
+          if (changed) {
+            await api(`${base}/${el.getAttribute("data-link-id")}`, "PATCH", { caption, position });
+          }
+        }
+
+        // 3) Upload new files and attach them after the existing ones.
+        for (const item of pending) {
+          const uploadForm = new FormData();
+          uploadForm.set("file", item.file);
+          const caption = (item.el.querySelector(".pimg__caption") as HTMLInputElement).value.trim();
+          uploadForm.set("alt", caption || titleField.value.trim());
+
+          const uploadRes = await fetch("/api/admin/images", { method: "POST", body: uploadForm });
+          const uploaded = await uploadRes.json();
+          if (!uploadRes.ok) throw new Error(uploaded?.message || "No se ha podido subir una de las imágenes.");
+
+          await api(base, "POST", { imageId: uploaded.id, caption, position: nextPosition });
+          nextPosition += 1;
+        }
+
+        closePanel();
+        flashAndReload(isEditing ? "Entrada actualizada." : "Entrada creada.");
+      } catch (err: any) {
+        panelError.textContent = err?.message || "No se ha podido guardar la entrada.";
+        panelError.classList.remove("is-hidden");
+        panelSubmit.disabled = false;
+        panelSubmit.textContent = "Guardar entrada";
+      }
+    });
+  }
+</script>
