@@ -19,6 +19,15 @@ if (!API_KEY) {
   console.warn('[api] API_KEY is not set — requests to the booking API will fail with 401.');
 }
 
+export class PlacesApiError extends Error {
+  constructor(message, status, body) {
+    super(message);
+    this.name = "PlacesApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
 export class ApiError extends Error {
   constructor(status, body) {
     super(body?.message ?? `API request failed with status ${status}`);

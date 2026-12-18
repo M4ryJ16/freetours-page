@@ -25,6 +25,15 @@ export class AdminApiError extends Error {
   }
 }
 
+export class PlacesApiError extends Error {
+  constructor(message, status, body) {
+    super(message);
+    this.name = "PlacesApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
 function assertConfigured() {
   if (!API_BASE_URL || !API_KEY || !PUBLISH_KEY) {
     throw new Error(
