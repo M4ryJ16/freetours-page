@@ -16,6 +16,14 @@ const API_BASE_URL = import.meta.env.API_BASE_URL;
 const API_KEY = import.meta.env.API_KEY;
 const PUBLISH_KEY = import.meta.env.PUBLISH_KEY;
 
+export class DiscountsApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = "DiscountsApiError";
+    this.status = status;
+  }
+}
+
 export class AdminApiError extends Error {
   constructor(message, status, body) {
     super(message);
