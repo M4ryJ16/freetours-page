@@ -1,0 +1,214 @@
+---
+import SiteFooter from "@/components/SiteFooter.astro";
+import AutoTranslator from "@/components/AutoTranslator.astro";
+
+// PDFs live in /public/guides/
+const pdfEs = "/guides/guia-mercadillos-navidad-es.pdf";
+const pdfEn = "/guides/christmas-markets-dublin-en.pdf";
+---
+
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Guías de Dublín en PDF | Meriyo Tours</title>
+<meta name="description" content="Guías de Meriyo Tours Dublín para abrir o descargar en PDF, en español e inglés: mercadillos y planes de Navidad en Dublín." />
+<meta name="robots" content="index, follow" />
+<link rel="canonical" href="https://www.meriyotoursdublin.com/guides/" />
+<meta property="og:type" content="website" />
+<meta property="og:locale" content="es_ES" />
+<meta property="og:site_name" content="Meriyo Tours Dublín" />
+<meta property="og:title" content="Guías de Dublín en PDF | Meriyo Tours" />
+<meta property="og:description" content="Mercadillos y planes de Navidad en Dublín, en español e inglés." />
+<meta property="og:url" content="https://www.meriyotoursdublin.com/guides/" />
+<link rel="icon" href="/web-icon-orange.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+<style is:global>
+  /* Same base as the blog, so the footer renders exactly as it does there */
+  :root{
+    --forest-deep: #16311F;
+    --forest: #234631;
+    --gold: #C7A03C;
+    --gold-soft: #E4CE8C;
+    --cream: #FBF6EA;
+    --parchment: #F1E9D4;
+    --parchment-alt: #F2EAD7;
+    --ink: #1E2A20;
+    --line: rgba(22, 49, 31, 0.16);
+    --rust: #A24A2C;
+    --font-display: "Fraunces", serif;
+    --font-body: "Work Sans", sans-serif;
+    --orange: #E8601C;
+    --orange-dark: #C94E10;
+  }
+  *{ box-sizing: border-box; }
+  html{ scroll-behavior: smooth; }
+  body{
+    margin:0;
+    background: var(--cream);
+    color: var(--ink);
+    font-family: var(--font-body);
+    line-height: 1.6;
+  }
+  .wrap{ max-width: 880px; margin-inline:auto; padding-inline: 24px; }
+  a{ color: inherit; }
+  h2{
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 1.6rem;
+    color: var(--forest-deep);
+    margin: 0 0 14px;
+  }
+  h3{
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 1.15rem;
+    color: var(--forest-deep);
+    margin: 22px 0 10px;
+  }
+  p{ margin: 0 0 14px; }
+  ul, ol{ margin: 0 0 14px; padding-left: 1.2em; }
+  li{ margin-bottom: 8px; }
+  strong{ color: var(--forest-deep); }
+</style>
+
+<style>
+  /* every class below is prefixed gd- and scoped to this page */
+  .gd-focus a:focus-visible{outline:4px solid var(--gold);outline-offset:4px}
+
+  .gd-bar{display:flex;align-items:center;justify-content:space-between;padding:18px clamp(20px,4vw,48px)}
+  .gd-logo{font-family:var(--font-display);font-style:italic;font-weight:600;font-size:1.2rem;color:var(--forest-deep);text-decoration:none}
+  .gd-logo em{color:var(--orange-dark)}
+  .gd-home{font-size:.92rem;font-weight:600;color:var(--forest-deep);text-decoration:none;border-bottom:2px solid var(--forest-deep)}
+
+  .gd-intro{padding:clamp(28px,6vw,64px) clamp(20px,4vw,48px) clamp(36px,6vw,64px)}
+  .gd-intro h1{font-family:var(--font-display);font-weight:700;font-size:clamp(3rem,11vw,8rem);line-height:.92;letter-spacing:-.02em;color:var(--forest-deep);margin:0 0 20px}
+  .gd-intro p{font-size:clamp(1.1rem,2.2vw,1.4rem);max-width:30ch;color:var(--forest);margin:0}
+
+  /* one full-width band per language */
+  .gd-band{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:clamp(24px,5vw,72px);align-items:center;padding:clamp(40px,7vw,88px) clamp(20px,4vw,48px)}
+  .gd-band--es{background:var(--orange-dark);color:#fff}
+  .gd-band--en{background:var(--forest-deep);color:var(--cream)}
+  .gd-band--en .gd-sheet-wrap{order:-1}
+  @media (max-width:820px){
+    .gd-band{grid-template-columns:1fr}
+    .gd-band--en .gd-sheet-wrap{order:0}
+  }
+
+  .gd-kind{font-size:1rem;font-weight:600;margin:0 0 6px;opacity:.95}
+  .gd-lang{font-family:var(--font-display);font-weight:700;font-size:clamp(3.4rem,11vw,7rem);line-height:.95;letter-spacing:-.02em;color:inherit;margin:0 0 18px}
+  .gd-title{font-size:clamp(1.1rem,2vw,1.35rem);max-width:28ch;margin:0 0 30px}
+
+  .gd-btns{display:flex;flex-direction:column;gap:12px;max-width:380px}
+  .gd-btn{display:flex;align-items:center;justify-content:center;gap:14px;min-height:66px;padding:0 24px;border-radius:6px;text-decoration:none;font-size:1.25rem;font-weight:700;border:3px solid currentColor;transition:background .15s,color .15s,border-color .15s}
+  .gd-btn svg{width:28px;height:28px;flex-shrink:0}
+  .gd-band--es .gd-btn--main{background:var(--cream);color:var(--forest-deep);border-color:var(--cream)}
+  .gd-band--es .gd-btn--main:hover{background:var(--forest-deep);color:var(--cream);border-color:var(--forest-deep)}
+  .gd-band--en .gd-btn--main{background:var(--gold);color:var(--forest-deep);border-color:var(--gold)}
+  .gd-band--en .gd-btn--main:hover{background:var(--cream);border-color:var(--cream)}
+  .gd-btn--ghost{background:transparent;color:inherit}
+  .gd-btn--ghost:hover{background:var(--cream);color:var(--forest-deep);border-color:var(--cream)}
+
+  /* tilted cover sheet */
+  .gd-sheet-wrap{display:flex;justify-content:center;padding:10px}
+  .gd-sheet{width:min(100%,460px);aspect-ratio:1.414/1;background:var(--cream);color:var(--forest-deep);border-radius:4px;padding:6%;display:flex;flex-direction:column;justify-content:space-between;transform:rotate(-3deg)}
+  .gd-band--en .gd-sheet{transform:rotate(3deg)}
+  .gd-sheet__top{display:flex;justify-content:space-between;font-size:.8rem;font-weight:700}
+  .gd-sheet__big{font-family:var(--font-display);font-weight:700;font-size:clamp(1.9rem,5.2vw,3.1rem);line-height:.98;letter-spacing:-.01em;margin:0;color:var(--orange-dark)}
+  .gd-sheet__sub{font-family:var(--font-display);font-size:clamp(.95rem,1.8vw,1.15rem);line-height:1.2;margin:8px 0 0;color:var(--forest-deep)}
+  .gd-sheet__foot{font-size:.78rem;font-weight:600;border-top:2px solid var(--forest-deep);padding-top:8px;margin:0}
+
+  .gd-more{padding:clamp(36px,6vw,64px) clamp(20px,4vw,48px);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:20px 40px}
+  .gd-more p{font-family:var(--font-display);font-size:clamp(1.3rem,3vw,1.9rem);font-weight:600;line-height:1.2;color:var(--forest-deep);margin:0;max-width:24ch}
+  .gd-more a{display:inline-flex;align-items:center;min-height:60px;padding:0 30px;border-radius:6px;background:var(--forest-deep);color:var(--cream);font-size:1.15rem;font-weight:700;text-decoration:none}
+  .gd-more a:hover{background:var(--orange-dark)}
+</style>
+</head>
+<body>
+
+  <div class="gd-focus">
+
+    <div class="gd-bar">
+      <a class="gd-logo" href="/"><em>Meriyo</em> Tours Dublín</a>
+      <a class="gd-home" href="/">Inicio</a>
+    </div>
+
+    <header class="gd-intro">
+      <h1>Navidad en Dublín</h1>
+      <p>La guía de mercadillos y planes, en PDF. Elige tu idioma.</p>
+    </header>
+
+    <!-- Español -->
+    <section class="gd-band gd-band--es" aria-labelledby="es">
+      <div>
+        <p class="gd-kind">Guía en PDF</p>
+        <h2 class="gd-lang" id="es">Español</h2>
+        <p class="gd-title">Mercadillos y planes de Navidad en Dublín</p>
+        <div class="gd-btns">
+          <a class="gd-btn gd-btn--main" href={pdfEs} target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            Abrir guía
+          </a>
+          <a class="gd-btn gd-btn--ghost" href={pdfEs} download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 20h16"/></svg>
+            Descargar PDF
+          </a>
+        </div>
+      </div>
+      <div class="gd-sheet-wrap" aria-hidden="true">
+        <div class="gd-sheet">
+          <div class="gd-sheet__top"><span>Meriyo Tours</span><span>ES · PDF</span></div>
+          <div>
+            <p class="gd-sheet__big">CHRISTMAS MARKETS</p>
+            <p class="gd-sheet__sub">Mercadillos y planes de Navidad en Dublín</p>
+          </div>
+          <p class="gd-sheet__foot">@meriyotoursdublin</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- English -->
+    <section class="gd-band gd-band--en" aria-labelledby="en" lang="en">
+      <div class="gd-sheet-wrap" aria-hidden="true">
+        <div class="gd-sheet">
+          <div class="gd-sheet__top"><span>Meriyo Tours</span><span>EN · PDF</span></div>
+          <div>
+            <p class="gd-sheet__big">CHRISTMAS MARKETS</p>
+            <p class="gd-sheet__sub">Festive markets and things to do in Dublin</p>
+          </div>
+          <p class="gd-sheet__foot">@meriyotoursdublin</p>
+        </div>
+      </div>
+      <div>
+        <p class="gd-kind">PDF guide</p>
+        <h2 class="gd-lang" id="en">English</h2>
+        <p class="gd-title">Festive markets and things to do in Dublin</p>
+        <div class="gd-btns">
+          <a class="gd-btn gd-btn--main" href={pdfEn} target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            Open guide
+          </a>
+          <a class="gd-btn gd-btn--ghost" href={pdfEn} download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 20h16"/></svg>
+            Download PDF
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="gd-more">
+      <p>¿Prefieres descubrir Dublín con un guía?</p>
+      <a href="/#excursiones">Ver horarios del free tour</a>
+    </section>
+
+  </div>
+
+  <SiteFooter showLegalLinks={false} showSocial={true} socialSize={26} />
+  <AutoTranslator />
+
+</body>
+</html>
