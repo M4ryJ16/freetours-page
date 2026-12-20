@@ -6,8 +6,12 @@
 // Use it from Astro frontmatter (runs server-side) or from src/pages/api/*
 // endpoints.
 //
-// NOTE: this backend is a *free* tour catalog — there is no price/currency
-// field on tours and no checkout/payment endpoints. Auth has no passwords
+// NOTE: tours have a per-adult `price` in euros (0.00 = free) and an optional
+// best active `discount` ({ id, title, description, percentage }) on both
+// GET /tours and GET /tours/:id. There are still no checkout/payment
+// endpoints — the backend computes and stores the booking total (unit_price,
+// discount_title, discount_percentage, total_price) but doesn't charge it.
+// Auth has no passwords
 // or confirmation codes: /auth/register creates the account and hands back
 // a session token immediately, and /auth/login only needs the email on
 // file (see the backend's src/routes/auth.js for the full rationale).
@@ -72,6 +76,12 @@ export function getTour(id) {
 // GET /tours list doesn't join gallery images (only GET /tours/:id does),
 // so the catalog grid fetches each tour's gallery separately to show a
 // cover photo.
+// Active discounts of a tour (public). GET /tours already embeds the best
+// one as `discount`; this lists them all.
+export function getTourDiscounts(tourId) {
+  return apiFetch(`/tours/${tourId}/discounts`);
+}
+
 export function getTourGallery(tourId) {
   return apiFetch(`/tours/${tourId}/gallery`);
 }
@@ -162,8 +172,9 @@ export function createCustomer(data) {
 }
 
 // --- Bookings ---
-// Tours are free — a booking is created directly and confirmed by email
-// (see the backend's mailer plugin). There is no checkout/payment step.
+// A booking is created directly and confirmed by email (see the backend's
+// mailer plugin). The total price is computed server-side from the tour's
+// price and best active discount; there is no checkout/payment step.
 
 const LANG_RE = /^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})?$/;
 // Un lang inválido haría que el backend respondiera 400 y fallara la reserva.

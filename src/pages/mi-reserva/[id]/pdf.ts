@@ -256,7 +256,29 @@ export const GET: APIRoute = async ({ params, request }) => {
   if (booking.number_of_children > 0) rows.push([tr("pdfLabelChildren"), String(booking.number_of_children)]);
   if (booking.number_of_babies > 0) rows.push([tr("pdfLabelBabies"), String(booking.number_of_babies)]);
   if (booking.number_of_pets > 0) rows.push([tr("pdfLabelPets"), String(booking.number_of_pets)]);
-  rows.push([tr("pdfLabelTotal"), "0.00€"]);
+  // Price: snapshot stored on the booking (unit price × adults, minus the
+  // discount applied at booking time). Defaults to 0.00€ for free tours.
+  const toNum = (v: unknown) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const euro = (n: number) => `${n.toFixed(2)}€`;
+  const unitPrice = toNum(booking.unit_price);
+  const discountPct = toNum(booking.discount_percentage);
+  const totalPrice = toNum(booking.total_price);
+  const isFreeTour = unitPrice <= 0;
+  if (unitPrice > 0 && discountPct > 0) {
+    const subtotal = Math.round(unitPrice * toNum(booking.quantity) * 100) / 100;
+    const saved = Math.round((subtotal - totalPrice) * 100) / 100;
+    rows.push([tr("labelSubtotal"), euro(subtotal)]);
+    const discountTitle = normalize(String(booking.discount_title ?? ""));
+    const discountText = `${tr("labelDiscount")} (-${discountPct}%)`;
+    rows.push([
+      discountTitle && canDraw(discountTitle) ? `${discountTitle} (-${discountPct}%)` : discountText,
+      `-${euro(saved)}`,
+    ]);
+  }
+  rows.push([tr("pdfLabelTotal"), euro(totalPrice)]);
 
   const rowHeight = 24;
   const detailsHeaderHeight = 40; // orange "Ruta" band, like .first__row
@@ -294,8 +316,9 @@ export const GET: APIRoute = async ({ params, request }) => {
   // reads as a footnote rather than a call to action — present for anyone
   // who actually reads the page, invisible to anyone skimming it.
   const freeTourNote = tr("freeTourNote");
-  const freeTourNoteLines = wrapText(freeTourNote, fontItalic, 7.5, contentWidth);
-  const freeTourNoteHeight = freeTourNoteLines.length * 10.5 + 4;
+  // Only meaningful for free tours; hidden when the tour has a price.
+  const freeTourNoteLines = isFreeTour ? wrapText(freeTourNote, fontItalic, 7.5, contentWidth) : [];
+  const freeTourNoteHeight = isFreeTour ? freeTourNoteLines.length * 10.5 + 4 : 0;
 
   const headerBandHeight = 96;
   const footerBandHeight = 70;
@@ -343,7 +366,7 @@ export const GET: APIRoute = async ({ params, request }) => {
     font: fontBold,
     color: COLOR.gold,
   });
-  page.drawText(tr("freeTourBadge", { upper: true }), {
+  page.drawText(tr(isFreeTour ? "freeTourBadge" : "paidTourBadge", { upper: true }), {
     x: marginX,
     y: pageHeight - 44,
     size: 7.5,

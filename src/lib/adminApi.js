@@ -121,6 +121,7 @@ export function getTourById(id) {
   return adminRequest(`/tours/${id}`);
 }
 
+// `payload.price` is the per-adult price in euros (0 = free tour).
 export function createTour(payload) {
   return adminRequest("/tours", { method: "POST", body: payload, needsPublishKey: true });
 }
@@ -278,3 +279,18 @@ export const adminPlacesRequest = (method, subPath, body) => {
     }
   );
 };
+
+// --- Tour discounts (title, description, percentage applied to the booking
+// total). Reads use ?all=true so inactive discounts show up in the admin. ---
+
+export const listTourDiscounts = (tourId) =>
+  adminRequest(`/tours/${tourId}/discounts?all=true`, { needsPublishKey: true });
+
+export const createTourDiscount = (tourId, payload) =>
+  adminRequest(`/tours/${tourId}/discounts`, { method: "POST", body: payload, needsPublishKey: true });
+
+export const updateTourDiscount = (tourId, discountId, payload) =>
+  adminRequest(`/tours/${tourId}/discounts/${discountId}`, { method: "PATCH", body: payload, needsPublishKey: true });
+
+export const deleteTourDiscount = (tourId, discountId) =>
+  adminRequest(`/tours/${tourId}/discounts/${discountId}`, { method: "DELETE", needsPublishKey: true });

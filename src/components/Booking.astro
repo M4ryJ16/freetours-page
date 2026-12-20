@@ -7,6 +7,13 @@ interface ApiTour {
   id: string;
   name: string;
   capacity: number | null;
+  price?: number | string | null;
+  discount?: {
+    id: string;
+    title: string;
+    description: string | null;
+    percentage: number | string;
+  } | null;
   is_active: boolean;
 }
 
@@ -27,28 +34,57 @@ try {
   loadError = true;
 }
 
-// If the visitor already has a valid session, skip asking for their name/
-// email again and book straight under their account.
+// If the visitor already has a valid session, skip asking for their name
+// and email again and book straight under their account.
 let currentCustomer: CurrentCustomer | null = null;
 const sessionToken = getSessionToken(Astro.cookies);
 if (sessionToken) {
   try {
     currentCustomer = await getCurrentCustomer(sessionToken);
   } catch {
-    // Expired/invalid token — clear it and fall back to the guest flow,
+    // Expired or invalid token: clear it and fall back to the guest flow,
     // which logs them in (or registers them) on submit.
     clearSessionCookie(Astro.cookies);
   }
 }
 
 const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
+
+const toNum = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const formatEuro = (n: number) => `${n.toFixed(2)}€`;
+const finalUnit = (t: ApiTour) => {
+  const price = toNum(t.price);
+  const pct = t.discount ? toNum(t.discount.percentage) : 0;
+  return Math.round(price * (1 - pct / 100) * 100) / 100;
+};
+const discountedTours = tours.filter((t) => t.discount && toNum(t.price) > 0);
+const anyPaid = tours.some((t) => toNum(t.price) > 0);
 ---
 
 <section class="booking" id="reserva">
   <div class="wrap">
     <p class="eyebrow booking__eyebrow">Reserva tu plaza</p>
     <h1 class="booking__title">Vive Dublín a tu ritmo</h1>
-    <p class="booking__subtitle">Tours — sin coste, sin pago que gestionar. Solo reserva tu plaza.</p>
+    <p class="booking__subtitle">{anyPaid
+        ? "Reserva tu plaza online. Los precios son por adulto; niños, bebés y mascotas no pagan."
+        : "Tours — sin coste, sin pago que gestionar. Solo reserva tu plaza."}</p>
+
+    {discountedTours.length > 0 && (
+      <div class="promo-strip" role="note">
+        {discountedTours.map((t) => (
+          <div class="promo-strip__item">
+            <span class="promo-strip__pct">-{toNum(t.discount!.percentage)}%</span>
+            <span class="promo-strip__text">
+              <strong>{t.discount!.title}</strong> · {t.name}
+              {t.discount!.description && <em>{t.discount!.description}</em>}
+            </span>
+          </div>
+        ))}
+      </div>
+    )}
 
     {loadError && (
       <p class="booking__notice">
@@ -58,9 +94,7 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
 
     {!loadError && (
     <div class="booking__grid">
-      <!-- ============ FORM COLUMN ============ -->
       <form class="booking__form" id="booking-form" novalidate data-authenticated={currentCustomer ? "true" : "false"}>
-        <!-- 1. Tour details -->
         <div class="booking__card">
           <h2 class="booking__card-title"><span class="booking__num">01</span>El tour</h2>
 
@@ -73,18 +107,28 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
                   <option
                     value={t.id}
                     data-capacity={t.capacity ?? ''}
+                    data-price={toNum(t.price)}
+                    data-discount-pct={t.discount ? toNum(t.discount.percentage) : 0}
+                    data-discount-title={t.discount?.title ?? ''}
+                    data-discount-desc={t.discount?.description ?? ''}
                     selected={t.id === preselectedTour}
                   >
-                    {t.name}
+                    {t.name}{toNum(t.price) > 0 ? (t.discount ? ` — ${formatEuro(finalUnit(t))} (-${toNum(t.discount.percentage)}%)` : ` — ${formatEuro(toNum(t.price))}`) : ''}
                   </option>
                 ))}
               </select>
             </div>
+            <div class="tour-offer is-hidden" id="tour-offer" aria-live="polite">
+              <span class="tour-offer__pct" id="tour-offer-pct"></span>
+              <div class="tour-offer__body">
+                <strong id="tour-offer-title"></strong>
+                <span id="tour-offer-desc"></span>
+                <span class="tour-offer__price" id="tour-offer-price"></span>
+              </div>
+            </div>
           </div>
 
           <div class="field-row">
-            <!-- Date: calendar picker component. Its hidden native
-                 <select id="fecha"> remains the source of truth. -->
             <div class="field">
               <label for="fecha-toggle">Fecha<em>*</em></label>
               <CalendarPicker id="fecha" name="fecha" required disabled timezone="Europe/Dublin">
@@ -142,7 +186,6 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
           <p class="field__notice is-hidden" id="availability-notice" role="status"></p>
         </div>
 
-        <!-- 2. Your details -->
         <div class="booking__card">
           <h2 class="booking__card-title"><span class="booking__num">02</span>Tus datos</h2>
 
@@ -162,11 +205,11 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
                 </div>
                 <div class="field">
                   <label for="apellidos">Apellidos <span class="field__optional">(opcional)</span></label>
-                  <input type="text" id="apellidos" name="apellidos" required />
+                  <input type="text" id="apellidos" name="apellidos" />
                 </div>
               </div>
 
-              <div class="field-row field-row--email ">
+              <div class="field-row field-row--email">
                 <div class="field">
                   <label for="email">Correo electrónico<em>*</em></label>
                   <input type="email" id="email" name="email" required />
@@ -175,9 +218,6 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
                   <label for="telefono">Teléfono <em>*</em></label>
                   <div class="phone-group">
                     <div class="combo phone-group__prefix-wrap" id="prefijo-combo">
-                      <!-- Native select stays as the actual form value / data
-                           source. It's visually hidden — the button + panel
-                           below are the real UI. -->
                       <select id="prefijo" name="prefijo" class="phone-group__prefix visually-hidden" aria-hidden="true" tabindex="-1">
                         <option value="+93">Afganistán +93</option>
                         <option value="+355">Albania +355</option>
@@ -410,7 +450,6 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
           )}
         </div>
 
-        <!-- 3. Final step -->
         <div class="booking__card">
           <h2 class="booking__card-title"><span class="booking__num">03</span>Último paso</h2>
           <label class="checkbox-row">
@@ -424,13 +463,11 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
           <p class="booking__form-error is-hidden" id="form-error" role="alert"></p>
         </div>
 
-          <button type="submit" form="booking-form" class="btn forest-panel-btn  summary__cta" id="submit-btn-2">
-            Confirmar reserva
-          </button>
+        <button type="submit" form="booking-form" class="btn forest-panel-btn summary__cta" id="submit-btn-2">
+          Confirmar reserva
+        </button>
       </form>
-      
 
-      <!-- ============ SUMMARY COLUMN ============ -->
       <aside class="summary" aria-live="polite">
         <div class="summary__inner">
           <h2 class="summary__title">Resumen de tu reserva</h2>
@@ -450,7 +487,7 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
             </div>
             <div class="summary__row">
               <dt>Adultos</dt>
-              <dd id="s-guests">2</dd>
+              <dd id="s-guests">1</dd>
             </div>
             <div class="summary__row">
               <dt>Niños</dt>
@@ -464,18 +501,27 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
               <dt>Mascotas</dt>
               <dd id="s-pets">0</dd>
             </div>
-            <div class="summary__row">
-              <dt><h2>Precio</h2></dt>
-              <dd id="s-pets"><h2>0.00€</h2></dd>
+            <div class="summary__row is-hidden" id="s-subtotal-row">
+              <dt>Subtotal</dt>
+              <dd id="s-subtotal">0.00€</dd>
+            </div>
+            <div class="summary__row summary__row--discount is-hidden" id="s-discount-row">
+              <dt id="s-discount-label">Descuento</dt>
+              <dd id="s-discount">-0.00€</dd>
+            </div>
+            <div class="summary__row summary__row--total">
+              <dt>Precio</dt>
+              <dd id="s-price">0.00€</dd>
             </div>
           </dl>
+          <p class="summary__savings is-hidden" id="s-savings"></p>
 
           <div class="summary__divider"></div>
 
-          <button type="submit" form="booking-form" class="btn forest-panel-btn  summary__cta" id="submit-btn">
+          <button type="submit" form="booking-form" class="btn forest-panel-btn summary__cta" id="submit-btn">
             Confirmar reserva
           </button>
-          <p class="summary__note">Tour gratuito — no se te cobrará nada.</p>
+          <p class="summary__note" id="s-note">Tour gratuito — no se te cobrará nada.</p>
         </div>
       </aside>
     </div>
@@ -887,7 +933,7 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
   .link-btn:hover { text-decoration: underline; }
   .link-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-  /* ---------- Summary ("ticket") — recolored to match the confirmation ticket ---------- */
+  /* ---------- Summary ("ticket") ---------- */
   .summary {
     position: sticky;
     top: 96px;
@@ -959,6 +1005,75 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
     cursor: not-allowed;
   }
 
+  .summary__row--total dt,
+  .summary__row--total dd {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: rgb(0, 0, 0);
+  }
+  .summary__row--discount dt,
+  .summary__row--discount dd { color: #b85a0c; font-weight: 700; }
+  .summary__savings {
+    margin: 10px 0 0;
+    padding: 8px 12px;
+    background: #fff1de;
+    border: 1px dashed #e8791a;
+    border-radius: 10px;
+    color: #9a4a08;
+    font-weight: 700;
+    font-size: 0.85rem;
+    text-align: center;
+  }
+  :global(.price-old) { text-decoration: line-through; color: rgba(0, 0, 0, 0.45); font-weight: 400; margin-right: 8px; }
+  :global(.price-new) { color: #2e5c30; }
+  .is-hidden { display: none !important; }
+
+  .promo-strip { display: flex; flex-direction: column; gap: 8px; margin: 0 0 22px; }
+  .promo-strip__item {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    background: linear-gradient(100deg, #e8791a, #f2a03d);
+    color: #fff;
+    border-radius: 14px;
+    padding: 12px 18px;
+    box-shadow: 0 6px 18px rgba(232, 121, 26, 0.28);
+  }
+  .promo-strip__pct {
+    font-size: 1.5rem;
+    font-weight: 800;
+    background: #fff;
+    color: #c9610d;
+    border-radius: 10px;
+    padding: 4px 12px;
+    white-space: nowrap;
+  }
+  .promo-strip__text { display: flex; flex-direction: column; font-size: 0.95rem; line-height: 1.35; }
+  .promo-strip__text em { font-style: normal; opacity: 0.92; font-size: 0.85rem; }
+
+  .tour-offer {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-top: 10px;
+    padding: 12px 14px;
+    background: #fff1de;
+    border: 2px solid #e8791a;
+    border-radius: 12px;
+  }
+  .tour-offer__pct {
+    background: #e8791a;
+    color: #fff;
+    font-weight: 800;
+    font-size: 1.2rem;
+    border-radius: 10px;
+    padding: 6px 12px;
+    white-space: nowrap;
+  }
+  .tour-offer__body { display: flex; flex-direction: column; font-size: 0.9rem; color: #5b3207; }
+  .tour-offer__price { font-weight: 700; margin-top: 2px; }
+
   .summary__note {
     text-align: center;
     font-size: 0.74rem;
@@ -1005,6 +1120,21 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
     const petsPlus = document.getElementById('pets-plus') as HTMLButtonElement;
 
     const sPets = document.getElementById('s-pets')!;
+    const sPrice = document.getElementById('s-price')!;
+    const sSubtotalRow = document.getElementById('s-subtotal-row')!;
+    const sSubtotal = document.getElementById('s-subtotal')!;
+    const sDiscountRow = document.getElementById('s-discount-row')!;
+    const sDiscountLabel = document.getElementById('s-discount-label')!;
+    const sDiscount = document.getElementById('s-discount')!;
+    const sSavings = document.getElementById('s-savings')!;
+    const sNote = document.getElementById('s-note')!;
+    const tourOffer = document.getElementById('tour-offer')!;
+    const tourOfferPct = document.getElementById('tour-offer-pct')!;
+    const tourOfferTitle = document.getElementById('tour-offer-title')!;
+    const tourOfferDesc = document.getElementById('tour-offer-desc')!;
+    const tourOfferPrice = document.getElementById('tour-offer-price')!;
+    const eur = (n: number) => n.toFixed(2) + '€';
+    const round2 = (n: number) => Math.round(n * 100) / 100;
 
     // Two "Confirmar reserva" buttons on the page (bottom of the form and
     // in the sticky summary) — keep both in sync everywhere.
@@ -1022,10 +1152,9 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
     const telefonoInput = document.getElementById('telefono') as HTMLInputElement | null;
 
     // ---------- Searchable country-prefix combobox ----------
-    // The native <select id="prefijo"> above stays as the source of truth
-    // for the form value (submit logic below still just reads
-    // prefijoSelect.value) — this block only builds a searchable UI on
-    // top of it and keeps the two in sync.
+    // The native <select id="prefijo"> stays as the source of truth for the
+    // form value (submit logic below just reads prefijoSelect.value). This
+    // block only builds a searchable UI on top of it and keeps both in sync.
     const prefijoCombo = document.getElementById('prefijo-combo');
     if (prefijoCombo && prefijoSelect) {
       const toggle = document.getElementById('prefijo-toggle') as HTMLButtonElement;
@@ -1495,6 +1624,43 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
       sBabies.textContent = String(babies);
       sPets.textContent = String(pets);
 
+      // ----- Price (per adult; children, babies and pets are free) -----
+      // Display only — the server recomputes the real total on booking.
+      const unitPrice = hasTour ? Number(selected!.dataset.price || 0) : 0;
+      const discountPct = hasTour ? Number(selected!.dataset.discountPct || 0) : 0;
+      const subtotal = round2(unitPrice * guests);
+      const discountAmount = round2(subtotal * (discountPct / 100));
+      const total = round2(subtotal - discountAmount);
+      const hasDiscount = unitPrice > 0 && discountPct > 0;
+
+      if (hasDiscount) {
+        sPrice.innerHTML = '<span class="price-old">' + eur(subtotal) + '</span><span class="price-new">' + eur(total) + '</span>';
+        sSubtotal.textContent = eur(subtotal);
+        sDiscountLabel.textContent = (selected!.dataset.discountTitle || 'Descuento') + ' (-' + discountPct + '%)';
+        sDiscount.textContent = '-' + eur(discountAmount);
+        sSavings.textContent = '¡Ahorras ' + eur(discountAmount) + '!';
+      } else {
+        sPrice.textContent = eur(total);
+      }
+      sSubtotalRow.classList.toggle('is-hidden', !hasDiscount);
+      sDiscountRow.classList.toggle('is-hidden', !hasDiscount);
+      sSavings.classList.toggle('is-hidden', !hasDiscount);
+      sNote.textContent = unitPrice > 0
+        ? 'El pago se gestionará con el guía. Niños, bebés y mascotas no pagan.'
+        : 'Tour gratuito — no se te cobrará nada.';
+
+      // Prominent offer banner under the tour select
+      if (hasDiscount) {
+        tourOfferPct.textContent = '-' + discountPct + '%';
+        tourOfferTitle.textContent = selected!.dataset.discountTitle || 'Oferta';
+        tourOfferDesc.textContent = selected!.dataset.discountDesc || '';
+        tourOfferDesc.style.display = selected!.dataset.discountDesc ? '' : 'none';
+        tourOfferPrice.textContent = 'Por adulto: ' + eur(unitPrice) + ' → ' + eur(round2(unitPrice * (1 - discountPct / 100)));
+        tourOffer.classList.remove('is-hidden');
+      } else {
+        tourOffer.classList.add('is-hidden');
+      }
+
       const guestsFull = guests >= effectiveMax;
       submitBtns.forEach((btn) => { btn.disabled = soldOut; });
       guestsPlus.disabled = soldOut || guestsFull;
@@ -1688,7 +1854,7 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
         showError('Introduce tu nombre.');
         return;
       }
-      const apellidos = apellidosInput?.value.trim();
+      const apellidos = apellidosInput?.value.trim() ?? '';
       const email = emailInput?.value.trim() ?? '';
       if (!email) {
         showError('Introduce tu correo electrónico.');
@@ -1718,10 +1884,10 @@ const preselectedTour = Astro.url.searchParams.get("tour") ?? "";
         let authData = await authRes.json();
 
         // Registration fails with 409 when an account already exists for
-        // this email (e.g. the visitor hit "¿No eres tú?" and then
-        // re-entered their own address) — the backend's message literally
-        // says to use /auth/login instead, so do that automatically
-        // rather than surfacing the error and making them retry by hand.
+        // this email (e.g. the visitor hit the "not you?" button and then
+        // re-entered their own address). The backend message says to use
+        // /auth/login instead, so do that automatically rather than
+        // surfacing the error and making them retry by hand.
         if (!authRes.ok && authRes.status === 409) {
           authRes = await fetch('/api/auth/login', {
             method: 'POST',

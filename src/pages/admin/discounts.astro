@@ -1,0 +1,339 @@
+---
+// @ts-nocheck
+// src/pages/admin/discounts.astro  ->  /admin/discounts?tour=<tourId>
+import AdminLayout from "@/components/AdminLayout.astro";
+import AdminPageHead from "@/components/AdminPageHead.astro";
+import AdminBanner from "@/components/AdminBanner.astro";
+import AdminTable from "@/components/AdminTable.astro";
+import AdminLinkButton from "@/components/AdminLinkButton.astro";
+import AdminModal from "@/components/AdminModal.astro";
+import AdminField from "@/components/AdminField.astro";
+import AdminCheckbox from "@/components/AdminCheckbox.astro";
+
+export const prerender = false;
+---
+
+<AdminLayout title="Descuentos" tag="Panel de excursiones" confirm>
+  <AdminPageHead eyebrow="Catálogo" title="Descuentos">
+    <div slot="actions" class="discounts__actions">
+      <a class="btn rounded-btn" href="/admin/tours">← Excursiones</a>
+      <button type="button" class="btn orange-btn rounded-btn" id="new-discount-btn">+ Nuevo descuento</button>
+    </div>
+  </AdminPageHead>
+
+  <p class="discounts__tour" id="discounts-tour">Cargando excursión…</p>
+  <p class="discounts__help">
+    El descuento se aplica sobre el <strong>coste total</strong> de la reserva (precio × adultos). Si hay varios
+    descuentos activos a la vez, se aplica solo el de mayor porcentaje (no se acumulan). Las reservas ya hechas
+    conservan el precio y el descuento que tenían.
+  </p>
+
+  <AdminBanner />
+
+  <AdminTable
+    id="discounts-table"
+    tbodyId="discounts-tbody"
+    columns={[
+      { label: "Título" },
+      { label: "Descripción" },
+      { label: "Descuento" },
+      { label: "Precio final (1 adulto)" },
+      { label: "Estado" },
+      { label: "Acciones", class: "admin__col-actions" },
+    ]}
+  />
+
+  <AdminModal
+    slot="after"
+    overlayId="discount-overlay"
+    formId="discount-form"
+    idFieldId="discount-id"
+    title="Nuevo descuento"
+    submitLabel="Guardar descuento"
+  >
+    <AdminField label="Título" for="d-title" required>
+      <input type="text" id="d-title" maxlength="255" placeholder="p. ej. Oferta de Navidad" required />
+    </AdminField>
+
+    <AdminField label="Descripción" for="d-description" optional>
+      <textarea id="d-description" rows="3" maxlength="2000" placeholder="Se muestra junto al descuento en la web"></textarea>
+    </AdminField>
+
+    <AdminField label="Porcentaje de descuento (%)" for="d-percentage" required>
+      <input type="number" id="d-percentage" min="0.01" max="100" step="0.01" placeholder="p. ej. 15" required />
+    </AdminField>
+
+    <AdminCheckbox id="d-active" label="Descuento activo (se aplica en la web)" checked />
+  </AdminModal>
+</AdminLayout>
+
+<style is:global>
+  .discounts__actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  .discounts__tour { font-weight: 600; margin: 0 0 6px; }
+  .discounts__help { font-size: 0.85rem; color: #7a7562; line-height: 1.5; margin: 0 0 18px; max-width: 70ch; }
+  .discounts__pct {
+    display: inline-block;
+    background: #e8791a;
+    color: #fff7ec;
+    font-weight: 700;
+    border-radius: 999px;
+    padding: 3px 11px;
+  }
+  .discounts__final s { color: #8a8272; margin-right: 6px; }
+  .discounts__final strong { color: #2e5c30; }
+  .discounts__desc { max-width: 38ch; color: #5a6b5c; font-size: 0.88rem; }
+  .admin__link-btn {
+    background: none;
+    border: none;
+    padding: 4px 0;
+    margin-right: 12px;
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--russet);
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .admin__link-btn:hover { text-decoration: underline; }
+  .admin__link-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .admin__link-btn--danger { color: #9e4936; }
+</style>
+
+<script>
+  import { initConfirmDialog, confirmDialog } from "@/lib/confirmDialog.js";
+
+  initConfirmDialog();
+
+  interface Discount {
+    id: string;
+    title: string;
+    description: string | null;
+    percentage: number;
+    is_active: boolean;
+  }
+
+  const tourId = new URLSearchParams(window.location.search).get("tour");
+
+  const tourLabel = document.getElementById("discounts-tour") as HTMLParagraphElement;
+  const tbody = document.getElementById("discounts-tbody") as HTMLTableSectionElement;
+  const banner = document.getElementById("admin-banner") as HTMLParagraphElement;
+
+  const overlay = document.getElementById("discount-overlay") as HTMLDivElement;
+  const panelTitle = document.getElementById("panel-title") as HTMLHeadingElement;
+  const form = document.getElementById("discount-form") as HTMLFormElement;
+  const panelError = document.getElementById("panel-error") as HTMLParagraphElement;
+  const panelSubmit = document.getElementById("panel-submit") as HTMLButtonElement;
+
+  const idField = document.getElementById("discount-id") as HTMLInputElement;
+  const titleField = document.getElementById("d-title") as HTMLInputElement;
+  const descField = document.getElementById("d-description") as HTMLTextAreaElement;
+  const pctField = document.getElementById("d-percentage") as HTMLInputElement;
+  const activeField = document.getElementById("d-active") as HTMLInputElement;
+
+  let basePrice = 0;
+  let discounts: Discount[] = [];
+
+  const euro = (n: number) => `${Number(n).toFixed(2)}€`;
+  const pctText = (n: number) => `${Number(n)}%`;
+
+  function escapeHtml(value: string) {
+    const div = document.createElement("div");
+    div.textContent = value;
+    return div.innerHTML;
+  }
+
+  function showBanner(message: string, isError = false) {
+    banner.textContent = message;
+    banner.classList.remove("is-hidden");
+    banner.classList.toggle("admin__banner--error", isError);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function render() {
+    if (discounts.length === 0) {
+      tbody.innerHTML = `<tr class="admin__empty-row"><td colspan="6">Esta excursión todavía no tiene descuentos. Crea el primero con el botón de arriba.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = discounts
+      .map((d) => {
+        const final = Math.round(basePrice * (1 - d.percentage / 100) * 100) / 100;
+        return `
+        <tr data-discount-row="${d.id}">
+          <td class="admin__cell-name"><span class="admin__tour-name">${escapeHtml(d.title)}</span></td>
+          <td class="discounts__desc">${d.description ? escapeHtml(d.description) : "—"}</td>
+          <td><span class="discounts__pct">-${pctText(d.percentage)}</span></td>
+          <td class="discounts__final">${basePrice > 0 ? `<s>${euro(basePrice)}</s><strong>${euro(final)}</strong>` : "—"}</td>
+          <td><span class="admin__status admin__status--${d.is_active ? "active" : "archived"}">${d.is_active ? "Activo" : "Inactivo"}</span></td>
+          <td class="admin__col-actions">
+            <button type="button" class="admin__link-btn" data-edit="${d.id}">Editar</button>
+            <button type="button" class="admin__link-btn" data-toggle="${d.id}">${d.is_active ? "Desactivar" : "Activar"}</button>
+            <button type="button" class="admin__link-btn admin__link-btn--danger" data-delete="${d.id}">Eliminar</button>
+          </td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  async function load() {
+    if (!tourId) {
+      tourLabel.textContent = "Falta la excursión (?tour=…).";
+      return;
+    }
+    try {
+      const [tourRes, listRes] = await Promise.all([
+        fetch(`/api/admin/tours/${tourId}`),
+        fetch(`/api/admin/tours/${tourId}/discounts`)
+      ]);
+      const tour = await tourRes.json();
+      if (!tourRes.ok) throw new Error(tour?.message);
+      const list = await listRes.json();
+      if (!listRes.ok) throw new Error(list?.message);
+
+      basePrice = Number(tour.price ?? 0);
+      tourLabel.textContent = `${tour.name} — precio base: ${basePrice > 0 ? euro(basePrice) : "gratuita (0.00€)"}`;
+      discounts = list;
+      render();
+    } catch (err: any) {
+      tourLabel.textContent = "No se han podido cargar los datos.";
+      showBanner(err?.message || "No se han podido cargar los descuentos.", true);
+    }
+  }
+
+  function openPanel(d?: Discount) {
+    form.reset();
+    panelError.classList.add("is-hidden");
+    if (d) {
+      panelTitle.textContent = "Editar descuento";
+      idField.value = d.id;
+      titleField.value = d.title;
+      descField.value = d.description ?? "";
+      pctField.value = String(d.percentage);
+      activeField.checked = d.is_active;
+    } else {
+      panelTitle.textContent = "Nuevo descuento";
+      idField.value = "";
+      activeField.checked = true;
+    }
+    overlay.classList.remove("is-hidden");
+    titleField.focus();
+  }
+
+  function closePanel() {
+    overlay.classList.add("is-hidden");
+  }
+
+  document.getElementById("new-discount-btn")?.addEventListener("click", () => openPanel());
+  document.getElementById("panel-close")?.addEventListener("click", closePanel);
+  document.getElementById("panel-cancel")?.addEventListener("click", closePanel);
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) closePanel();
+  });
+
+  async function patchDiscount(id: string, payload: Record<string, unknown>) {
+    const res = await fetch(`/api/admin/tours/${tourId}/discounts/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.message || "No se ha podido guardar el descuento.");
+    return data as Discount;
+  }
+
+  tbody.addEventListener("click", async (e) => {
+    const target = e.target as HTMLElement;
+
+    const editId = target.getAttribute("data-edit");
+    if (editId) {
+      const d = discounts.find((x) => x.id === editId);
+      if (d) openPanel(d);
+      return;
+    }
+
+    const toggleId = target.getAttribute("data-toggle");
+    if (toggleId) {
+      const d = discounts.find((x) => x.id === toggleId);
+      if (!d) return;
+      target.setAttribute("disabled", "true");
+      try {
+        const updated = await patchDiscount(toggleId, { isActive: !d.is_active });
+        discounts = discounts.map((x) => (x.id === toggleId ? updated : x));
+        render();
+        showBanner(updated.is_active ? "Descuento activado." : "Descuento desactivado.");
+      } catch (err: any) {
+        showBanner(err?.message || "No se ha podido completar la operación.", true);
+        target.removeAttribute("disabled");
+      }
+      return;
+    }
+
+    const deleteId = target.getAttribute("data-delete");
+    if (deleteId) {
+      const confirmed = await confirmDialog({
+        title: "Eliminar descuento",
+        message: "¿Eliminar este descuento? Las reservas ya hechas conservan su descuento.",
+        confirmLabel: "Eliminar",
+        danger: true
+      });
+      if (!confirmed) return;
+      try {
+        const res = await fetch(`/api/admin/tours/${tourId}/discounts/${deleteId}`, { method: "DELETE" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.message);
+        discounts = discounts.filter((x) => x.id !== deleteId);
+        render();
+        showBanner("Descuento eliminado.");
+      } catch (err: any) {
+        showBanner(err?.message || "No se ha podido eliminar el descuento.", true);
+      }
+    }
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    panelError.classList.add("is-hidden");
+
+    const percentage = Number(pctField.value);
+    if (!titleField.value.trim() || !(percentage > 0 && percentage <= 100)) {
+      panelError.textContent = "Indica un título y un porcentaje entre 0,01 y 100.";
+      panelError.classList.remove("is-hidden");
+      return;
+    }
+
+    panelSubmit.disabled = true;
+    panelSubmit.textContent = "Guardando…";
+    try {
+      const isEditing = Boolean(idField.value);
+      const payload = {
+        title: titleField.value.trim(),
+        description: descField.value.trim(),
+        percentage,
+        isActive: activeField.checked
+      };
+      const res = await fetch(
+        isEditing ? `/api/admin/tours/${tourId}/discounts/${idField.value}` : `/api/admin/tours/${tourId}/discounts`,
+        {
+          method: isEditing ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        }
+      );
+      const saved = await res.json();
+      if (!res.ok) throw new Error(saved?.message || "No se ha podido guardar el descuento.");
+
+      discounts = isEditing ? discounts.map((x) => (x.id === saved.id ? saved : x)) : [saved, ...discounts];
+      discounts.sort((a, b) => b.percentage - a.percentage);
+      render();
+      showBanner(isEditing ? "Descuento actualizado." : "Descuento creado.");
+      closePanel();
+    } catch (err: any) {
+      panelError.textContent = err?.message || "No se ha podido guardar el descuento.";
+      panelError.classList.remove("is-hidden");
+    } finally {
+      panelSubmit.disabled = false;
+      panelSubmit.textContent = "Guardar descuento";
+    }
+  });
+
+  load();
+</script>

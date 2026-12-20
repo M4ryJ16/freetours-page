@@ -28,8 +28,21 @@ if (bookingId) {
 const formatDate = (value: string) =>
   new Date(value).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
 
+const toNum = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const formatEuro = (n: number) => `${n.toFixed(2)}€`;
+
 // booking.departure_time comes back as "HH:MM:SS" — trim the seconds.
 const formatTime = (value: string) => value?.slice(0, 5) ?? value;
+
+const unitPrice = booking ? toNum(booking.unit_price) : 0;
+const discountPct = booking ? toNum(booking.discount_percentage) : 0;
+const totalPrice = booking ? toNum(booking.total_price) : 0;
+const hasDiscount = unitPrice > 0 && discountPct > 0;
+const subtotal = booking ? Math.round(unitPrice * toNum(booking.quantity) * 100) / 100 : 0;
+const savings = Math.round((subtotal - totalPrice) * 100) / 100;
 ---
 
 <!doctype html>
@@ -112,9 +125,21 @@ const formatTime = (value: string) => value?.slice(0, 5) ?? value;
                     <dd>{booking.number_of_pets}</dd>
                   </div>
                 )}
+                {hasDiscount && (
+                  <>
+                    <div class="confirm__row">
+                      <dt>Subtotal</dt>
+                      <dd>{formatEuro(subtotal)}</dd>
+                    </div>
+                    <div class="confirm__row confirm__row--discount">
+                      <dt>{booking.discount_title || "Descuento"} (-{discountPct}%)</dt>
+                      <dd>-{formatEuro(savings)}</dd>
+                    </div>
+                  </>
+                )}
                 <div class="confirm__row confirm__row--total">
                   <dt>Total</dt>
-                  <dd>0.00€</dd>
+                  <dd>{formatEuro(totalPrice)}</dd>
                 </div>
               </dl>
 
@@ -222,6 +247,12 @@ const formatTime = (value: string) => value?.slice(0, 5) ?? value;
   .confirm__row:last-child { border-bottom: none; }
   .confirm__row dt { color: rgb(0, 0, 0); margin: 0; }
   .confirm__row dd { margin: 0; color: rgb(0, 0, 0); font-weight: 500; text-align: right; }
+  .confirm__row--discount dt,
+  .confirm__row--discount dd {
+    color: #b85a0c;
+    font-weight: 700;
+    background: #fff1de;
+  }
   .confirm__row--total dt,
   .confirm__row--total dd {
     font-family: var(--font-display);

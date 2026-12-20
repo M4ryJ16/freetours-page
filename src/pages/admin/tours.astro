@@ -20,6 +20,8 @@ interface ApiTour {
   name: string;
   description: string;
   duration_hours: number | null;
+  price?: number | null;
+  discount?: { id: string; title: string; percentage: number } | null;
   capacity: number | null;
   is_active: boolean;
 }
@@ -35,6 +37,10 @@ function formatDuration(hours: number | null): string {
   if (h === 0) return `${m} min`;
   if (m === 0) return `${h} ${h === 1 ? "hora" : "horas"}`;
   return `${h} ${h === 1 ? "hora" : "horas"} con ${m} min`;
+}
+
+function formatEuro(n: number | null | undefined): string {
+  return `${Number(n ?? 0).toFixed(2)}€`;
 }
 
 try {
@@ -61,6 +67,7 @@ try {
       { label: "Nombre" },
       { label: "Duración" },
       { label: "Aforo" },
+      { label: "Precio" },
       { label: "Estado" },
       { label: "Acciones", class: "admin__col-actions" },
     ]}
@@ -73,6 +80,10 @@ try {
         </td>
         <td>{formatDuration(t.duration_hours)}</td>
         <td>{t.capacity ?? "—"}</td>
+        <td class="admin__price">
+          {Number(t.price) > 0 ? formatEuro(t.price) : "Gratis"}
+          {t.discount && <span class="admin__discount-badge">-{Number(t.discount.percentage)}% · {t.discount.title}</span>}
+        </td>
         <td>
           <span class={`admin__status admin__status--${t.is_active ? "active" : "archived"}`}>
             {t.is_active ? "Activa" : "Archivada"}
@@ -84,6 +95,7 @@ try {
           <AdminLinkButton href={`/admin/dates?tour=${t.id}`}>Fechas</AdminLinkButton>
           <AdminLinkButton href={`/admin/images?tour=${t.id}`}>Imagenes</AdminLinkButton>
           <AdminLinkButton href={`/admin/stops?tour=${t.id}`}>Puntos</AdminLinkButton>
+          <AdminLinkButton href={`/admin/discounts?tour=${t.id}`}>Descuentos</AdminLinkButton>
           <AdminLinkButton danger data-toggle-tour={t.id} data-active={String(t.is_active)}>
             {t.is_active ? "Archivar" : "Reactivar"}
           </AdminLinkButton>
@@ -131,6 +143,10 @@ try {
       </AdminField>
     </div>
 
+    <AdminField label="Precio por adulto (€)" for="f-price" optional hintId="f-price-hint">
+      <input type="number" id="f-price" min="0" max="100000" step="0.01" value="0.00" placeholder="0.00" />
+    </AdminField>
+
     <AdminField label="Aforo máximo" for="f-capacity">
       <input type="number" id="f-capacity" min="1" step="1" />
     </AdminField>
@@ -161,6 +177,19 @@ try {
   .admin__status--active { background: rgba(72, 122, 74, 0.14); color: #2e5c30; }
 
   .admin__status--archived { background: rgba(24, 34, 25, 0.08); color: #6b6b5f; }
+
+  .admin__price { white-space: nowrap; }
+  .admin__discount-badge {
+    display: block;
+    width: fit-content;
+    margin-top: 4px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: #e8791a;
+    color: #fff7ec;
+    border-radius: 999px;
+    padding: 2px 9px;
+  }
 
   .cover-preview {
     display: flex;
@@ -197,6 +226,8 @@ try {
         meeting_point_lng: number | null;
         meeting_point_osm_id?: string | null;
         duration_hours: number | null;
+        price?: number | null;
+        discount?: { id: string; title: string; percentage: number } | null;
         capacity: number | null;
         is_active: boolean;
         gallery?: { id: string; url: string; alt: string | null; position: number }[];
@@ -224,6 +255,7 @@ try {
       const durationHoursField = document.getElementById("f-duration-hours") as HTMLInputElement;
       const durationMinutesField = document.getElementById("f-duration-minutes") as HTMLInputElement;
       const capacityField = document.getElementById("f-capacity") as HTMLInputElement;
+      const priceField = document.getElementById("f-price") as HTMLInputElement;
       const activeField = document.getElementById("f-active") as HTMLInputElement;
       const imageField = document.getElementById("f-image") as HTMLInputElement;
       const imageHint = document.getElementById("f-image-hint") as HTMLParagraphElement;
@@ -240,6 +272,10 @@ try {
         if (h === 0) return `${m} min`;
         if (m === 0) return `${h} ${h === 1 ? "hora" : "horas"}`;
         return `${h} ${h === 1 ? "hora" : "horas"} con ${m} min`;
+      }
+
+      function formatEuro(n: number | null | undefined): string {
+        return `${Number(n ?? 0).toFixed(2)}€`;
       }
 
       // ---------- OpenStreetMap (Leaflet) meeting-point picker ----------
@@ -325,6 +361,11 @@ try {
           <td class="admin__cell-name"><span class="admin__tour-name">${escapeHtml(t.name)}</span></td>
           <td>${formatDuration(t.duration_hours)}</td>
           <td>${t.capacity ?? "—"}</td>
+          <td class="admin__price">${Number(t.price) > 0 ? formatEuro(t.price) : "Gratis"}${
+            t.discount
+              ? `<span class="admin__discount-badge">-${Number(t.discount.percentage)}% · ${escapeHtml(t.discount.title)}</span>`
+              : ""
+          }</td>
           <td><span class="admin__status admin__status--${t.is_active ? "active" : "archived"}">${
             t.is_active ? "Activa" : "Archivada"
           }</span></td>
@@ -334,6 +375,7 @@ try {
             <a class="admin__link-btn" href="/admin/dates?tour=${t.id}">Fechas</a>
             <a class="admin__link-btn" href="/admin/images?tour=${t.id}">Imagenes</a>
             <a class="admin__link-btn" href="/admin/stops?tour=${t.id}">Puntos</a>
+            <a class="admin__link-btn" href="/admin/discounts?tour=${t.id}">Descuentos</a>
             <button type="button" class="admin__link-btn admin__link-btn--danger" data-toggle-tour="${t.id}" data-active="${t.is_active}">${
               t.is_active ? "Archivar" : "Reactivar"
             }</button>
@@ -372,6 +414,7 @@ try {
           meeting_point_lat: null,
           meeting_point_lng: null,
           duration_hours: null,
+          price: null,
           capacity: null,
           is_active: row.querySelector("[data-toggle-tour]")?.getAttribute("data-active") === "true"
         });
@@ -416,6 +459,7 @@ try {
             durationMinutesField.value = "";
           }
 
+          priceField.value = Number(tour.price ?? 0).toFixed(2);
           capacityField.value = tour.capacity ? String(tour.capacity) : "";
           activeField.checked = tour.is_active;
 
@@ -439,6 +483,7 @@ try {
           idField.value = "";
           durationHoursField.value = "";
           durationMinutesField.value = "";
+          priceField.value = "0.00";
           activeField.checked = true;
           addressField.value = "";
           clearMarker();
@@ -530,6 +575,12 @@ try {
           return;
         }
 
+        if (priceField.value && !(Number(priceField.value) >= 0)) {
+          panelError.textContent = "El precio no puede ser negativo.";
+          panelError.classList.remove("is-hidden");
+          return;
+        }
+
         panelSubmit.disabled = true;
         panelSubmit.textContent = "Guardando…";
 
@@ -552,6 +603,7 @@ try {
               lng: Number(lngField.value)
             },
             durationHours,
+            price: priceField.value ? Math.round(Number(priceField.value) * 100) / 100 : 0,
             capacity: capacityField.value ? Number(capacityField.value) : undefined,
             isActive: activeField.checked
           };
