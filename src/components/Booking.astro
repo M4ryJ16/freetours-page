@@ -463,9 +463,11 @@ const anyPaid = tours.some((t) => toNum(t.price) > 0);
           <p class="booking__form-error is-hidden" id="form-error" role="alert"></p>
         </div>
 
+        <!--
         <button type="submit" form="booking-form" class="btn forest-panel-btn summary__cta" id="submit-btn-2">
           Confirmar reserva
         </button>
+        -->
       </form>
 
       <aside class="summary" aria-live="polite">
@@ -1139,7 +1141,7 @@ const anyPaid = tours.some((t) => toNum(t.price) > 0);
     // Two "Confirmar reserva" buttons on the page (bottom of the form and
     // in the sticky summary) — keep both in sync everywhere.
     const submitBtns = Array.from(
-      document.querySelectorAll<HTMLButtonElement>('#submit-btn, #submit-btn-2')
+      document.querySelectorAll<HTMLButtonElement>('#submit-btn')
     );
     const formError = document.getElementById('form-error') as HTMLParagraphElement;
     const availabilityNotice = document.getElementById('availability-notice') as HTMLParagraphElement;
