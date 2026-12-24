@@ -1,0 +1,128 @@
+---
+// Public access page: /a/<slug>. The key is checked server-side, so the
+// destination URL never reaches the browser until the key is right.
+import Nav from "@/components/Nav.astro";
+import SiteFooter from "@/components/SiteFooter.astro";
+import AutoTranslator from "@/components/AutoTranslator.astro";
+import { getArtifact, unlockArtifact } from "@/lib/api.js";
+import "@/styles/global.css";
+
+export const prerender = false;
+
+const slug = Astro.params.slug;
+let item = null, url = null, error = "", expired = false;
+
+try {
+  item = await getArtifact(slug);
+  expired = item.expired;
+  if (!expired && Astro.request.method === "POST") {
+    const key = String((await Astro.request.formData()).get("key") ?? "").slice(0, 64);
+    ({ url } = await unlockArtifact(slug, key));
+  }
+} catch (err) {
+  if (err.status === 403) error = "La clave no es correcta. Revísala e inténtalo de nuevo.";
+  else if (err.status === 429) error = "Demasiados intentos. Espera 10 minutos.";
+  else if (err.status === 410) expired = true;
+  else {
+    error = err.status === 404 ? "Este enlace no existe." : "No se ha podido abrir el enlace. Inténtalo más tarde.";
+    if (err.status !== 404) item = null;
+  }
+  Astro.response.status = err.status ?? 502;
+}
+Astro.response.headers.set("Cache-Control", "no-store");
+---
+
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>{item?.name ?? "Enlace"}</title>
+    <link rel="icon" href="/web-icon-orange.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,500;0,600;1,500;1,600&family=Work+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <Nav />
+    <main class="access">
+      <h1>{item?.name ?? "Enlace no disponible"}</h1>
+      {expired && <p>Este enlace ha caducado. Pide uno nuevo a tu guía.</p>}
+      {error && <p class="access__error" role="alert">{error}</p>}
+      {url ? (
+        <a class="btn orange-btn rounded-btn" href={url} rel="noopener noreferrer">Abrir contenido</a>
+      ) : item && !expired && (
+        <form method="POST">
+          <label for="key">Clave de acceso</label>
+          <input id="key" name="key" maxlength="64" required autocomplete="off" autocapitalize="characters" spellcheck="false" aria-invalid={error ? "true" : undefined} />
+          <button type="submit" class="btn orange-btn rounded-btn">Desbloquear</button>
+        </form>
+      )}
+      {item && !expired && <button type="button" class="btn rounded-btn" id="share">Compartir página</button>}
+    </main>
+    <SiteFooter />
+    <AutoTranslator />
+  </body>
+</html>
+
+<style>
+  .access { max-width: 440px; margin: 0 auto; padding: 120px 20px 80px; min-height: 60vh; display: grid; gap: 16px; align-content: start; justify-items: start; }
+  .access h1 { font-family: var(--font-display); margin: 0; overflow-wrap: anywhere; }
+  .access form { display: grid; gap: 10px; width: 100%; }
+  .access label { font-weight: 600; font-size: 0.95rem; color: #2a4434; }
+  .access__error { color: #9e4936; margin: 0; }
+
+  .access input {
+    box-sizing: border-box;
+    width: 100%;
+    height: 56px;
+    padding: 0 20px;
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 1.35rem;
+    letter-spacing: 0.2em;
+    text-align: center;
+    text-transform: uppercase; /* keys aren't case-sensitive */
+    color: #182219;
+    background: #fffdf8;
+    border: 1.5px solid #c9bda3;
+    border-radius: 14px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .access input:hover { border-color: #a99b7c; }
+  .access input:focus {
+    outline: none;
+    border-color: #e8960c;
+    box-shadow: 0 0 0 4px rgba(232, 150, 12, 0.25);
+  }
+  .access input[aria-invalid="true"] { border-color: #9e4936; }
+
+  #share {
+    background: transparent;
+    border: 1.5px solid #2a4434;
+    color: #2a4434;
+  }
+</style>
+
+<script>
+  // A QR code may carry the key after "#" (never sent in server logs).
+  const input = document.getElementById("key") as HTMLInputElement | null;
+  if (input && location.hash.startsWith("#k=")) {
+    input.value = decodeURIComponent(location.hash.slice(3));
+  }
+
+  const share = document.getElementById("share");
+  share?.addEventListener("click", async () => {
+    const url = location.origin + location.pathname;
+    try {
+      if (navigator.share) await navigator.share({ title: document.title, url });
+      else {
+        await navigator.clipboard.writeText(url);
+        share.textContent = "Enlace copiado";
+      }
+    } catch {}
+  });
+</script>

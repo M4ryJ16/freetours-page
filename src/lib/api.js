@@ -254,3 +254,13 @@ export function getTourBookingSettings(tourId) {
 export const listPlaces = () => apiFetch("/places");
 
 export const getPlace = (idOrSlug) => apiFetch(`/places/${encodeURIComponent(idOrSlug)}`);
+
+// --- Artifacts (key-protected links) ---
+
+export const getArtifact = (slug) => apiFetch(`/artifacts/public/${encodeURIComponent(slug)}`);
+
+export const unlockArtifact = (slug, key) =>
+  apiFetch(`/artifacts/public/${encodeURIComponent(slug)}/unlock`, {
+    method: 'POST',
+    body: JSON.stringify({ key })
+  });

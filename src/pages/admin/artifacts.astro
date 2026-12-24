@@ -1,0 +1,236 @@
+---
+// /admin/artifacts — key-protected links and their QR codes.
+import { isAdminAuthenticated } from "@/lib/adminSession.js";
+import AdminLayout from "@/components/AdminLayout.astro";
+import AdminPageHead from "@/components/AdminPageHead.astro";
+import AdminBanner from "@/components/AdminBanner.astro";
+import AdminTable from "@/components/AdminTable.astro";
+import AdminModal from "@/components/AdminModal.astro";
+import AdminField from "@/components/AdminField.astro";
+
+export const prerender = false;
+
+if (!isAdminAuthenticated(Astro.cookies)) {
+  return Astro.redirect("/admin/login?redirect=/admin/artifacts");
+}
+---
+
+<AdminLayout title="Enlaces con clave" tag="Enlaces con clave" confirm>
+  <AdminPageHead eyebrow="Compartir" title="Enlaces con clave">
+    <button slot="actions" type="button" class="btn orange-btn rounded-btn" id="new-btn">+ Nuevo enlace</button>
+  </AdminPageHead>
+  <AdminBanner />
+  <AdminTable
+    id="art-table"
+    tbodyId="art-tbody"
+    columns={[{ label: "Nombre" }, { label: "Clave" }, { label: "Caduca" }, { label: "Estado" }, { label: "Acciones", class: "admin__col-actions" }]}
+  />
+
+  <dialog id="qr-dialog">
+    <h2 id="qr-title"></h2>
+    <canvas id="qr-canvas"></canvas>
+    <label><input type="checkbox" id="qr-key" /> Incluir la clave (quien escanee no tendrá que escribirla)</label>
+    <p id="qr-url"></p>
+    <a class="btn orange-btn rounded-btn" id="qr-download">Descargar PNG</a>
+    <form method="dialog"><button class="btn rounded-btn">Cerrar</button></form>
+  </dialog>
+
+  <AdminModal slot="after" overlayId="art-overlay" formId="art-form" idFieldId="art-id" title="Nuevo enlace" submitLabel="Guardar enlace">
+    <AdminField label="Nombre" for="a-name" required>
+      <input type="text" id="a-name" maxlength="255" placeholder="p. ej. Fotos del tour del sábado" required />
+    </AdminField>
+    <AdminField label="Enlace de destino" for="a-url" required>
+      <input type="url" id="a-url" maxlength="2000" placeholder="https://drive.google.com/…" required />
+    </AdminField>
+    <AdminField label="Fecha de caducidad" for="a-expires" required>
+      <input type="datetime-local" id="a-expires" required />
+    </AdminField>
+    <AdminField label="Clave (vacía = se genera o se mantiene)" for="a-key" optional>
+      <input type="text" id="a-key" minlength="6" maxlength="64" pattern="\S+" autocomplete="off" />
+    </AdminField>
+  </AdminModal>
+</AdminLayout>
+
+<style is:global>
+  #art-form input:not([type="hidden"]) {
+    box-sizing: border-box;
+    width: 100%;
+    height: 44px;
+    padding: 0 14px;
+    font-family: var(--font-body);
+    font-size: 0.95rem;
+    color: var(--ink);
+    background: transparent;
+    border: 1px solid rgba(24, 34, 25, 0.18);
+    border-radius: 3px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+
+  #art-form input:not([type="hidden"]):focus {
+    outline: none;
+    border-color: #e8960c;
+    box-shadow: 0 0 0 3px rgba(232, 150, 12, 0.22);
+  }
+
+  #art-form input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.6;
+  }
+  #qr-dialog { border: 0; border-radius: 12px; padding: 24px; width: min(360px, 90vw); text-align: center; }
+  #qr-dialog::backdrop { background: rgba(24, 34, 25, 0.55); }
+  #qr-dialog canvas { max-width: 100%; height: auto !important; }
+  #qr-dialog p { overflow-wrap: anywhere; font-size: 0.82rem; }
+  #art-tbody button { background: none; border: 0; margin-right: 12px; padding: 4px 0; font-weight: 600; color: var(--russet); cursor: pointer; }
+</style>
+
+<script>
+  import QRCode from "qrcode";
+  import { initConfirmDialog, confirmDialog } from "@/lib/confirmDialog.js";
+
+  initConfirmDialog();
+
+  interface Item { id: string; slug: string; name: string; target_url: string; access_key: string; expires_at: string }
+
+  const $ = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T;
+  const tbody = $<HTMLElement>("art-tbody");
+  const overlay = $<HTMLElement>("art-overlay");
+  const dialog = $<HTMLDialogElement>("qr-dialog");
+  const form = $<HTMLFormElement>("art-form");
+  let items: Item[] = [];
+  let qrItem: Item;
+
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const link = (i: Item) => `${location.origin}/a/${i.slug}`;
+  // ISO -> value for datetime-local, in the admin's own time zone
+  const toLocal = (iso: string) => {
+    const d = new Date(iso);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  };
+
+  function banner(message: string, isError = false) {
+    const el = $<HTMLElement>("admin-banner");
+    el.textContent = message;
+    el.classList.remove("is-hidden");
+    el.classList.toggle("admin__banner--error", isError);
+  }
+
+  async function api(path = "", method = "GET", body?: object) {
+    const res = await fetch(`/api/admin/artifacts${path}`, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body && JSON.stringify(body)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.message || "No se ha podido completar la operación.");
+    return data;
+  }
+
+  function render() {
+    tbody.innerHTML = items.length
+      ? items.map((i) => {
+          const live = new Date(i.expires_at).getTime() > Date.now();
+          return `<tr>
+            <td class="admin__cell-name">${esc(i.name)}</td>
+            <td><code>${esc(i.access_key)}</code></td>
+            <td>${new Date(i.expires_at).toLocaleString("es")}</td>
+            <td><span class="admin__status admin__status--${live ? "active" : "archived"}">${live ? "Activo" : "Caducado"}</span></td>
+            <td class="admin__col-actions">${["qr:QR", "copy:Copiar enlace", "edit:Editar", "del:Eliminar"]
+              .map((a) => { const [k, label] = a.split(":"); return `<button type="button" data-action="${k}" data-id="${i.id}">${label}</button>`; })
+              .join("")}</td>
+          </tr>`;
+        }).join("")
+      : `<tr class="admin__empty-row"><td colspan="5">Todavía no hay enlaces. Crea el primero.</td></tr>`;
+  }
+
+  async function load() {
+    try {
+      items = await api();
+      render();
+    } catch (err: any) {
+      banner(err.message, true);
+    }
+  }
+
+  async function drawQr() {
+    const url = link(qrItem) + ($("qr-key").checked ? `#k=${encodeURIComponent(qrItem.access_key)}` : "");
+    const canvas = $<HTMLCanvasElement>("qr-canvas");
+    await QRCode.toCanvas(canvas, url, { width: 1024, margin: 4 });
+    $<HTMLElement>("qr-url").textContent = url;
+    const download = $<HTMLAnchorElement>("qr-download");
+    download.href = canvas.toDataURL("image/png");
+    download.download = `qr-${qrItem.slug}.png`;
+  }
+  $("qr-key").addEventListener("change", drawQr);
+
+  function openPanel(i?: Item) {
+    form.reset();
+    $<HTMLElement>("panel-error").classList.add("is-hidden");
+    $<HTMLElement>("panel-title").textContent = i ? "Editar enlace" : "Nuevo enlace";
+    $("art-id").value = i?.id ?? "";
+    if (i) {
+      $("a-name").value = i.name;
+      $("a-url").value = i.target_url;
+      $("a-expires").value = toLocal(i.expires_at);
+    }
+    overlay.classList.remove("is-hidden");
+    $("a-name").focus();
+  }
+  const closePanel = () => overlay.classList.add("is-hidden");
+
+  $("new-btn").addEventListener("click", () => openPanel());
+  $("panel-close").addEventListener("click", closePanel);
+  $("panel-cancel").addEventListener("click", closePanel);
+
+  tbody.addEventListener("click", async (e) => {
+    const { action, id } = (e.target as HTMLElement).dataset;
+    const item = items.find((x) => x.id === id);
+    if (!item) return;
+    try {
+      if (action === "edit") openPanel(item);
+      if (action === "copy") {
+        await navigator.clipboard.writeText(link(item));
+        banner("Enlace copiado.");
+      }
+      if (action === "qr") {
+        qrItem = item;
+        $("qr-key").checked = false;
+        $<HTMLElement>("qr-title").textContent = item.name;
+        await drawQr();
+        dialog.showModal();
+      }
+      if (action === "del" && (await confirmDialog({ title: "Eliminar enlace", message: "El enlace y su código QR dejarán de funcionar.", confirmLabel: "Eliminar", danger: true }))) {
+        await api(`/${item.id}`, "DELETE");
+        await load();
+        banner("Enlace eliminado.");
+      }
+    } catch (err: any) {
+      banner(err.message, true);
+    }
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = $("art-id").value;
+    const submit = $<HTMLButtonElement>("panel-submit");
+    submit.disabled = true;
+    try {
+      const key = $("a-key").value.trim();
+      await api(id ? `/${id}` : "", id ? "PATCH" : "POST", {
+        name: $("a-name").value.trim(),
+        targetUrl: $("a-url").value.trim(),
+        expiresAt: new Date($("a-expires").value).toISOString(),
+        ...(key ? { accessKey: key } : {})
+      });
+      closePanel();
+      await load();
+      banner(id ? "Enlace actualizado." : "Enlace creado.");
+    } catch (err: any) {
+      $<HTMLElement>("panel-error").textContent = err.message;
+      $<HTMLElement>("panel-error").classList.remove("is-hidden");
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  load();
+</script>

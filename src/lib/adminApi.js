@@ -302,3 +302,16 @@ export const updateTourDiscount = (tourId, discountId, payload) =>
 
 export const deleteTourDiscount = (tourId, discountId) =>
   adminRequest(`/tours/${tourId}/discounts/${discountId}`, { method: "DELETE", needsPublishKey: true });
+
+// --- Artifacts (key-protected links) ---
+
+export const listArtifacts = () => adminRequest("/artifacts", { needsPublishKey: true });
+
+export const createArtifact = (payload) =>
+  adminRequest("/artifacts", { method: "POST", body: payload, needsPublishKey: true });
+
+export const updateArtifact = (id, payload) =>
+  adminRequest(`/artifacts/${encodeURIComponent(id)}`, { method: "PATCH", body: payload, needsPublishKey: true });
+
+export const deleteArtifact = (id) =>
+  adminRequest(`/artifacts/${encodeURIComponent(id)}`, { method: "DELETE", needsPublishKey: true });

@@ -41,8 +41,6 @@ try {
   loadError = "No se han podido cargar los puntos de interés. Recarga la página.";
 }
 
-// Embedded as JSON so the edit form can open instantly. "<" is escaped so
-// the data can never close the <script> tag.
 const placesJson = JSON.stringify(places).replace(/</g, "\\u003c");
 ---
 
